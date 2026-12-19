@@ -2504,7 +2504,7 @@ button.trow:hover {
 
 .alloc-row {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) 44px 104px;
+  grid-template-columns: 96px minmax(0, 1fr) 40px minmax(84px, max-content);
   gap: 10px;
   align-items: center;
   padding: 6px 0;
@@ -2550,12 +2550,44 @@ button.trow:hover {
   color: var(--warn);
 }
 
+/* A debt is a name and an amount; a card's 待繳／未出帳 goes on a second line, under the name (2026-12-19) */
+.alloc-debt .alloc-row {
+  grid-template-columns: minmax(0, 1fr) max-content;
+  row-gap: 2px;
+}
 .alloc-debt-split {
-  grid-column: 2 / 4;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  padding-left: 17px; /* past the dot */
   font-size: 12px;
+}
+.alloc-debt-split > span {
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+/* A narrow card has no room for the bars: the name takes their place, so the amounts stay inside (2026-12-19) */
+.alloc {
+  container-type: inline-size;
+}
+@container (max-width: 310px) {
+  .alloc-group:not(.alloc-debt) .alloc-row {
+    grid-template-columns: minmax(0, 1fr) 40px minmax(76px, max-content);
+  }
+  .alloc-bar {
+    display: none;
+  }
+}
+/* narrower still: the amount goes under its name and share */
+@container (max-width: 230px) {
+  .alloc-group:not(.alloc-debt) .alloc-row {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    row-gap: 2px;
+  }
+  .alloc-group:not(.alloc-debt) .alloc-val {
+    grid-column: 1 / -1;
+  }
 }
 
 /* ── 健檢 ─────────────────────────────────────────────────── */

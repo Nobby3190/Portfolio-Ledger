@@ -360,7 +360,9 @@ export function AllocationCard({ state, className = '' }: { state: State; classN
                 <div key={i.label} className="alloc-row" style={{ '--c': swatch(g.key, n) } as React.CSSProperties}>
                   <span className="alloc-label">
                     <i aria-hidden />
-                    {i.label}
+                    <span className="ellipsis" title={i.label}>
+                      {i.label}
+                    </span>
                   </span>
                   <span className="alloc-bar" aria-hidden>
                     <span style={{ width: `${Math.max((i.ratio / top) * 100, 1.5)}%` }} />
@@ -382,20 +384,17 @@ export function AllocationCard({ state, className = '' }: { state: State; classN
                 <div key={d.label} className="alloc-row">
                   <span className="alloc-label">
                     <i aria-hidden />
-                    {d.label}
-                  </span>
-                  {d.billed !== undefined ? (
-                    <span className="alloc-debt-split muted">
-                      {amount(d.billed) === 0 ? '本期已繳清' : <>待繳 <Money className="num" value={d.billed} /></>}
-                      {amount(d.unbilled ?? '0') !== 0 && <> · 未出帳 <Money className="num" value={d.unbilled} /></>}
+                    <span className="ellipsis" title={d.label}>
+                      {d.label}
                     </span>
-                  ) : (
-                    <>
-                      <span />
-                      <span />
-                    </>
-                  )}
+                  </span>
                   <Money className="num alloc-val" value={d.value} />
+                  {d.billed !== undefined && (
+                    <span className="alloc-debt-split muted">
+                      <span>{amount(d.billed) === 0 ? '本期已繳清' : <>待繳 <Money className="num" value={d.billed} /></>}</span>
+                      {amount(d.unbilled ?? '0') !== 0 && <span>未出帳 <Money className="num" value={d.unbilled} /></span>}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
