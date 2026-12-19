@@ -3,6 +3,7 @@ import { api } from '../api';
 import { signClass, Trend } from '../lib/privacy';
 import type { State, WatchRow } from '../types';
 import { SymbolField } from './Composer';
+import { Collapse } from './Collapse';
 import { FundamentalsBlock } from './Fundamentals';
 import { NoteBlock } from './Notes';
 
@@ -102,7 +103,7 @@ export function WatchlistCard({ state }: { state: State }) {
                     {w.band_where && <span className={`sub ${w.band_side !== 0 ? 'band-out' : ''}`}>{w.band_where}</span>}
                   </span>
                 </button>
-                {isOpen && (
+                <Collapse open={isOpen}>
                   <div className="detail">
                     <NoteBlock symbol={w.symbol} name={w.name} today={state.today} initial={w.note} onChanged={() => void load()} />
                     {w.kind === 'stock' && <FundamentalsBlock symbol={w.symbol} />}
@@ -120,7 +121,7 @@ export function WatchlistCard({ state }: { state: State }) {
                       <span className="muted tiny">投資筆記會保留，買進後在持股裡看得到</span>
                     </div>
                   </div>
-                )}
+                </Collapse>
               </div>
             );
           })}

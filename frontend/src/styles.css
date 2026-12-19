@@ -4514,3 +4514,187 @@ body {
   height: 8px;
   border-radius: 50%;
 }
+
+/* ── 動畫與版面 (2026-12-19) ── */
+
+/* Sliding open and shut (Collapse.tsx; MS there matches the time here) */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.collapse.open {
+  grid-template-rows: 1fr;
+}
+.collapse > div {
+  min-width: 0;
+  min-height: 0;
+}
+.collapse.moving > div {
+  overflow: hidden;
+}
+
+/* Charts: the pointer's line, dots and tip glide; marks move with the line */
+.chart .follow {
+  transition: transform 0.1s ease-out;
+}
+.chart .tip {
+  transition: left 0.1s ease-out;
+}
+.chart .mark-at {
+  transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.chart .ln.quiet {
+  animation: fade 0.45s ease-out both;
+}
+.budget-ring .fill {
+  transition: stroke-dasharray 0.4s ease;
+}
+.tab-bar span {
+  transition: height 0.4s ease;
+}
+
+/* 持股: 近一個月 line, sortable headings, a tint when the price has just changed */
+.holdings-t {
+  --cols: minmax(0, 1fr) 72px 80px 96px 112px;
+}
+.holdings-t .thead,
+.holdings-t > [data-symbol] > .trow {
+  column-gap: 12px;
+}
+.holdings-t .weight-line {
+  white-space: nowrap;
+}
+.holdings-t .weight-line .meter {
+  flex: 0 1 64px;
+}
+.spark-col {
+  text-align: right;
+}
+.sparkline {
+  display: block;
+  margin-left: auto;
+}
+.sparkline path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: draw 0.6s ease-out both;
+}
+.thead .sort {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.thead .sort:hover,
+.thead .sort.on {
+  color: var(--ink);
+}
+.thead .sort.on {
+  font-weight: 600;
+}
+.thead .sort i {
+  font-style: normal;
+  margin-left: 2px;
+}
+.holdings-t .price > .ink {
+  color: var(--ink);
+}
+.holdings-t .price.tick {
+  border-radius: 6px;
+  animation: tick 1.6s ease-out both;
+}
+@keyframes tick {
+  from,
+  25% {
+    background: color-mix(in srgb, currentColor 20%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 20%, transparent);
+  }
+  to {
+    background: transparent;
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+/* too little room for the name beside five columns */
+@media (max-width: 1160px) and (min-width: 1001px) {
+  .holdings-t {
+    --cols: minmax(0, 1fr) 80px 96px 112px;
+  }
+  .holdings-t .spark-col {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .holdings-t {
+    --cols: minmax(0, 1fr) 100px 110px;
+  }
+  .holdings-t .spark-col {
+    display: none;
+  }
+}
+
+/* The total, once the dashboard has scrolled away */
+.sticky-total {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  height: 0;
+}
+.sticky-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  border-bottom: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--page) 88%, transparent);
+  backdrop-filter: blur(10px);
+  transform: translateY(-100%);
+  visibility: hidden;
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0.2s;
+}
+.sticky-bar.on {
+  transform: none;
+  visibility: visible;
+}
+.sticky-in {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: 9px 32px;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.sticky-in .quiet {
+  margin-left: auto;
+}
+@media (max-width: 900px) {
+  .sticky-total {
+    display: none;
+  }
+}
+
+.spin {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border: 1.5px solid var(--rule);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

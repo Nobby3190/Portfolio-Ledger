@@ -1,7 +1,11 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
-import { Money, signClass, Trend } from '../lib/privacy';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { readSort, saveSort, type SortKey, sortHoldings } from '../lib/holdings';
+import { useReducedMotion } from '../lib/motion';
+import { Money, RollingMoney, signClass, Trend } from '../lib/privacy';
 import type { Closed, Holding, HoldingDca, TxRow } from '../types';
 import { TxLine } from './Activity';
+import { Sparkline } from './Charts';
+import { Collapse } from './Collapse';
 import { FundamentalsBlock } from './Fundamentals';
 import { NoteBlock } from './Notes';
 
@@ -27,6 +31,55 @@ interface Props {
   onBuy(): void;
 }
 
+const COLUMNS: [SortKey, string, string][] = [
+  ['day', '現價／漲跌', ''],
+  ['value', '市值／股數', 'hide-sm'],
+  ['pnl', '未實現損益', ''],
+];
+
+/** Rows glide when their order or page changes: a new page comes in from its side; after sorting (or when new
+ *  quotes reorder them) each row slides from where it was, and rows new to the page fade in. */
+function useRowMotion(table: React.RefObject<HTMLDivElement | null>, order: string, page: number) {
+  const reduce = useReducedMotion();
+  const was = useRef<{ order: string; page: number; tops: Map<string, number> } | null>(null);
+  useLayoutEffect(() => {
+    const rows = [...(table.current?.querySelectorAll<HTMLElement>('[data-symbol]') ?? [])];
+    const tops = new Map(rows.map(el => [el.dataset.symbol!, el.offsetTop]));
+    const old = was.current;
+    was.current = { order, page, tops };
+    if (!old || reduce || old.order === order) return;
+    const opts = { duration: 250, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' };
+    for (const el of rows) {
+      const from = old.tops.get(el.dataset.symbol!);
+      const now = tops.get(el.dataset.symbol!)!;
+      if (from == null) {
+        const dx = old.page === page ? 0 : page > old.page ? 16 : -16;
+        el.animate([{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: 'none' }], { ...opts, duration: 200 });
+      } else if (from !== now) el.animate([{ transform: `translateY(${from - now}px)` }, { transform: 'none' }], opts);
+    }
+  });
+}
+
+/** Which prices just changed, and which way, for a moment after new quotes arrive. */
+function usePriceTicks(holdings: Holding[]): Map<string, number> {
+  const seen = useRef<Map<string, number> | null>(null);
+  const [ticks, setTicks] = useState<Map<string, number>>(new Map());
+  useEffect(() => {
+    const now = new Map(holdings.filter(h => h.close != null).map(h => [h.symbol, Number(h.close!.replace(/,/g, ''))]));
+    const old = seen.current;
+    seen.current = now;
+    if (!old) return;
+    const moved = [...now].filter(([k, v]) => old.has(k) && old.get(k) !== v).map(([k, v]): [string, number] => [k, Math.sign(v - old.get(k)!)]);
+    if (moved.length > 0) setTicks(new Map(moved));
+  }, [holdings]);
+  useEffect(() => {
+    if (ticks.size === 0) return;
+    const t = setTimeout(() => setTicks(new Map()), 1600);
+    return () => clearTimeout(t);
+  }, [ticks]);
+  return ticks;
+}
+
 /** 持股: first card under the totals, since tracking investments is what the app is for (2026-10-13).
  *  Every investment figure is shown here and only here: value, unrealized, day change, total return. */
 export function Holdings(props: Props) {
@@ -36,13 +89,17 @@ export function Holdings(props: Props) {
   const [page, setPage] = useState(0);
   const table = useRef<HTMLDivElement>(null);
   const [fullHeight, setFullHeight] = useState<number>();
+  const [sort, setSort] = useState(readSort);
+  const ticks = usePriceTicks(holdings);
   // Seven rows a page keeps the card's height fixed however many holdings there are (2026-10-17).
   const pages = Math.ceil(holdings.length / PAGE);
   const at = Math.min(page, Math.max(0, pages - 1)); // a sale can remove the last page
-  const shown = holdings.slice(at * PAGE, (at + 1) * PAGE);
+  const shown = sortHoldings(holdings, sort).slice(at * PAGE, (at + 1) * PAGE);
+  useRowMotion(table, shown.map(h => h.symbol).join(), at);
   // A short last page keeps a full page's height, so the cards below don't jump when paging.
   useLayoutEffect(() => {
-    if (shown.length === PAGE && open === null && table.current) setFullHeight(table.current.offsetHeight);
+    // (a row still sliding shut would make it too tall)
+    if (shown.length === PAGE && open === null && table.current && !table.current.querySelector('.collapse')) setFullHeight(table.current.offsetHeight);
   });
   if (holdings.length === 0 && closed.length === 0) {
     return (
@@ -62,6 +119,12 @@ export function Holdings(props: Props) {
   const turn = (to: number) => {
     setPage(to);
     setOpen(null);
+  };
+  const sortBy = (key: SortKey) => {
+    const next = { key, desc: sort.key === key ? !sort.desc : true };
+    setSort(next);
+    saveSort(next);
+    turn(0);
   };
 
   return (
@@ -83,17 +146,31 @@ export function Holdings(props: Props) {
       </header>
       {holdings.length > 0 && (
         <div className="table holdings-t" ref={table} style={pages > 1 ? { minHeight: fullHeight } : undefined}>
-          <div className="thead" aria-hidden>
+          <div className="thead">
             <span>名稱</span>
-            <span className="hide-sm">股數</span>
-            <span>現價</span>
-            <span className="hide-sm">市值</span>
-            <span>未實現損益</span>
+            <span className="spark-col">近一個月</span>
+            {COLUMNS.map(([key, label, cls]) => {
+              const on = sort.key === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={`sort ${on ? 'on' : ''} ${cls}`}
+                  aria-label={`依${label}排序${on ? (sort.desc ? '，目前由大到小' : '，目前由小到大') : ''}`}
+                  onClick={() => sortBy(key)}
+                >
+                  {label}
+                  <i aria-hidden>{on ? (sort.desc ? '▾' : '▴') : ''}</i>
+                </button>
+              );
+            })}
           </div>
           {shown.map(h => {
             const isOpen = open === h.symbol;
+            const tick = ticks.get(h.symbol) ?? 0;
+            const month = h.spark.length > 1 ? h.spark[h.spark.length - 1] / h.spark[0] - 1 : 0;
             return (
-              <div key={h.symbol}>
+              <div key={h.symbol} data-symbol={h.symbol}>
                 <button type="button" className="trow" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : h.symbol)}>
                   <span className="cell">
                     <span className="main">
@@ -109,11 +186,15 @@ export function Holdings(props: Props) {
                       佔總資產 {Math.round(h.weight * 100)}%
                     </span>
                   </span>
-                  <span className="cell r hide-sm">
-                    <span className="num">{h.qty}</span>
+                  <span className={`spark-col ${signClass(month)}`}>
+                    {h.spark.length > 1 ? (
+                      <Sparkline values={h.spark} label={`近一個月 ${month < 0 ? '−' : '+'}${Math.abs(month * 100).toFixed(1)}%`} />
+                    ) : (
+                      <span className="muted small">—</span>
+                    )}
                   </span>
-                  <span className="cell r">
-                    <span className="num">{h.close ?? '—'}</span>
+                  <span className={`cell r price ${tick ? `tick ${signClass(tick)}` : ''}`}>
+                    {h.close ? <RollingMoney id={`px:${h.symbol}`} value={h.close} className="num ink" settled open /> : <span className="num">—</span>}
                     {h.day_pct && (
                       <span className={`sub num trend-line ${signClass(h.day_sign)}`}>
                         <Trend sign={h.day_sign} />
@@ -122,19 +203,20 @@ export function Holdings(props: Props) {
                     )}
                   </span>
                   <span className="cell r hide-sm">
-                    <Money className="num" value={h.value_twd} />
+                    <RollingMoney id={`val:${h.symbol}`} value={h.value_twd} className="num" settled />
+                    <span className="sub num">{h.qty} 股</span>
                   </span>
                   <span className={`cell r ${signClass(h.sign)}`}>
                     <span className="trend-line">
                       <Trend sign={h.sign} />
-                      <Money className="num" value={h.unrealized} />
+                      <RollingMoney id={`pnl:${h.symbol}`} value={h.unrealized} className="num" settled />
                     </span>
                     <span className="sub num" style={{ color: 'inherit' }}>
                       {h.unrealized_pct}
                     </span>
                   </span>
                 </button>
-                {isOpen && (
+                <Collapse open={isOpen}>
                   <div className="detail">
                     <dl className="facts">
                       <div>
@@ -206,7 +288,7 @@ export function Holdings(props: Props) {
                       ))}
                     </div>
                   </div>
-                )}
+                </Collapse>
               </div>
             );
           })}
@@ -232,7 +314,7 @@ export function Holdings(props: Props) {
           <button type="button" className="quiet toggle" aria-expanded={showClosed} onClick={() => setShowClosed(!showClosed)}>
             {showClosed ? '收起已出清' : `已出清 ${closed.length} 檔`}
           </button>
-          {showClosed && (
+          <Collapse open={showClosed}>
             <div className="table closed-t">
               <div className="thead" aria-hidden>
                 <span>名稱</span>
@@ -259,7 +341,7 @@ export function Holdings(props: Props) {
                 </div>
               ))}
             </div>
-          )}
+          </Collapse>
         </>
       )}
     </section>

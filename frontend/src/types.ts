@@ -29,6 +29,8 @@ export interface Holding {
   accounts: string[];
   tx_ids: number[];
   dca: HoldingDca | null; // 定期定額 rules for this stock and the buys they posted
+  spark: number[]; // the last five weeks' closes, oldest first; empty when there are too few
+  sort: { value: number; day: number | null; pnl: number }; // numbers behind the formatted columns
 }
 
 export interface HoldingDca {

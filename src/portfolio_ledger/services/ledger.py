@@ -1654,6 +1654,14 @@ class Ledger:
         positive = sum((x for _, x in items), ZERO)
         return [{"label": k, "value": fmt.money(x), "ratio": float(x / positive) if positive else 0.0} for k, x in items]
 
+    def _spark(self, symbol: str, txs: list[Tx]) -> list[float]:
+        """The last five weeks' stored closes, oldest first, for the small line in the 持股 table; empty when
+        there are too few to show a direction. After a split it starts there: older closes are on another scale."""
+        start = (self.today() - timedelta(days=35)).isoformat()
+        start = max([start, *(t.date for t in txs if t.kind == "split" and t.symbol == symbol)])
+        closes = [float(c) for _, c in repo.closes_from(self.db, symbol, start)]
+        return closes if len(closes) >= 5 else []
+
     def _state(self) -> dict[str, Any]:
         v = self._valuation()
         settings = self.settings()
@@ -1701,6 +1709,14 @@ class Ledger:
                     "accounts": sorted(set(h["accounts"])),
                     "tx_ids": h["tx_ids"],
                     "dca": self._dca_summary(h, dca_rules, tx_by_id, acc_by_id),
+                    "spark": self._spark(h["symbol"], v["txs"]),
+                    "sort": {  # plain numbers: the rest of the row is formatted text
+                        "value": float(h["value_twd"]),
+                        "day": float(sec.last_close / sec.prev_close - 1)
+                        if sec and sec.last_close is not None and sec.prev_close
+                        else None,
+                        "pnl": float(h["unrealized_twd"]),
+                    },
                 }
             )
 

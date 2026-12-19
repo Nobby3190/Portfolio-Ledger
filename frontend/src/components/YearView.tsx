@@ -3,6 +3,7 @@ import { api } from '../api';
 import { categoryIcon, IconBadge } from '../lib/icons';
 import { Money, RollingMoney, signClass, Trend } from '../lib/privacy';
 import type { State, YearChange, YearReport } from '../types';
+import { Collapse } from './Collapse';
 import { PairBars } from './Charts';
 
 /** 收支 in 年 mode: the year against last year, its twelve months, categories and net worth. */
@@ -129,9 +130,8 @@ export function YearView({ state, onPickMonth }: { state: State; onPickMonth(mon
               <span className="hide-sm">預算 × 12</span>
               <span className="hide-sm">{y.is_current ? '比去年同期' : `比 ${last} 年`}</span>
             </div>
-            {y.categories
-              .flatMap(p => [{ c: p, sub: false }, ...(openCat === p.id ? (p.children ?? []).map(k => ({ c: k, sub: true })) : [])])
-              .map(({ c, sub }) => {
+            {y.categories.map(p => {
+              const row = (c: (typeof y.categories)[number], sub: boolean) => {
                 const kids = c.children?.length ?? 0;
                 const toggle = () => kids > 0 && setOpenCat(openCat === c.id ? null : c.id);
                 return (
@@ -220,7 +220,14 @@ export function YearView({ state, onPickMonth }: { state: State; onPickMonth(mon
                 </span>
               </div>
                 );
-              })}
+              };
+              return (
+                <Fragment key={p.id}>
+                  {row(p, false)}
+                  {p.children && p.children.length > 0 && <Collapse open={openCat === p.id}>{p.children.map(k => row(k, true))}</Collapse>}
+                </Fragment>
+              );
+            })}
           </div>
         </section>
       )}

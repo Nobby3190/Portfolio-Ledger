@@ -16,6 +16,7 @@ import { AllocationCard, NetWorthCard } from './components/Summary';
 import { WatchlistCard } from './components/Watchlist';
 import { BrandMark, Icon, type IconName, setCategoryColors } from './lib/icons';
 import { accountColor } from './lib/institutions';
+import { StickyTotal } from './components/StickyTotal';
 import { FreshContext } from './lib/motion';
 import { Money, PrivacyContext } from './lib/privacy';
 import type { State } from './types';
@@ -55,6 +56,20 @@ export default function App() {
       setLoadError(null);
     } else setLoadError(r.error);
   }, []);
+
+  // Asked for new quotes: show it until a later 更新 time arrives (a failed one counts), or give up after 90 s.
+  const [asked, setAsked] = useState<{ at: string | null } | null>(null);
+  const refreshedAt = state?.quotes.refreshed_at ?? null;
+  const refresh = useCallback(() => {
+    setAsked({ at: refreshedAt });
+    void api.refresh().then(load);
+  }, [refreshedAt, load]);
+  useEffect(() => {
+    if (!asked) return;
+    if (asked.at !== refreshedAt) return setAsked(null);
+    const t = setTimeout(() => setAsked(null), 90_000);
+    return () => clearTimeout(t);
+  }, [asked, refreshedAt]);
 
   useEffect(() => {
     void load();
@@ -189,12 +204,12 @@ export default function App() {
         setPanel('search');
       } else if (k === 'r') {
         e.preventDefault();
-        void api.refresh().then(load);
+        refresh();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [togglePrivacy, load, setView]);
+  }, [togglePrivacy, refresh, setView]);
 
   if (!state) {
     return (
@@ -256,10 +271,15 @@ export default function App() {
               <button
                 type="button"
                 className="quiet status"
-                onClick={() => void api.refresh().then(load)}
+                onClick={refresh}
                 title={q.errors.join('\n') || '重新抓報價（⌘R）'}
               >
-                {q.running ? '更新報價中…' : q.errors.length ? `報價更新失敗（${q.errors.length}）` : quoteLabel(q.latest, q.oldest)}
+                {q.running || asked ? (
+                  <>
+                    <i className="spin" aria-hidden />
+                    更新報價中…
+                  </>
+                ) : q.errors.length ? `報價更新失敗（${q.errors.length}）` : quoteLabel(q.latest, q.oldest)}
               </button>
               <span className="rail-tools">
                 <button type="button" className="quiet" onClick={togglePrivacy} aria-pressed={hidden} title={hidden && lockOn ? '⌘⇧H，需要 Touch ID 或密碼' : '⌘⇧H'}>
@@ -280,6 +300,7 @@ export default function App() {
           </aside>
 
           <div className="main">
+          {view === 'assets' && <StickyTotal state={state} />}
           <header className="view-head">
             <h1>{VIEWS.find(([v]) => v === view)![1]}</h1>
             <span className="head-icons">

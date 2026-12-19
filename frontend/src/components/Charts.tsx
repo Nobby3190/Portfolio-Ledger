@@ -1,4 +1,5 @@
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useTween } from '../lib/motion';
 import { PrivacyContext } from '../lib/privacy';
 
 // Series are told apart by weight and dash (plus a legend): the main series is the brand blue,
@@ -109,6 +110,34 @@ function niceTicks(max: number, count = 3): number[] {
   return ticks;
 }
 
+/** One series as its line or the fill under it. When the values change it moves from the old shape to the new
+ *  one, in shares of the plot height so a resize doesn't animate. A series with gaps fades in instead. */
+function SeriesShape({ part, values, yMin, yMax, n, box, smooth, className, style, fill }: {
+  part: 'line' | 'area';
+  values: (number | null)[];
+  yMin: number;
+  yMax: number;
+  n: number;
+  box: { left: number; top: number; w: number; h: number };
+  smooth: boolean;
+  className: string;
+  style?: React.CSSProperties;
+  fill?: string;
+}) {
+  const share = (v: number) => (Math.max(v, yMin) - yMin) / (yMax - yMin);
+  const whole = values.length >= n && values.slice(0, n).every(v => v != null);
+  const moved = useTween(whole ? (values.slice(0, n) as number[]).map(share) : []);
+  const tweening = whole && moved.length > 1;
+  const pts: (number | null)[] = tweening ? moved : Array.from({ length: n }, (_, i) => (values[i] == null ? null : share(values[i]!)));
+  const floor = box.top + box.h;
+  const d = runs(pts, pts.length, i => box.left + (i / (pts.length - 1)) * box.w, v => floor - v * box.h)
+    .map(run => runPath(run, smooth) + (part === 'area' ? `L${run[run.length - 1][0].toFixed(1)},${floor}L${run[0][0].toFixed(1)},${floor}Z` : ''))
+    .join('');
+  // The main line gets pathLength 1 so it can draw itself in with one dash offset;
+  // the dashed quiet line keeps real lengths for its dash pattern.
+  return <path key={whole ? 'whole' : values.join()} d={d} pathLength={part === 'line' && className.includes('draw') ? 1 : undefined} className={className} style={style} fill={fill} />;
+}
+
 export function LineChart({
   labels,
   series,
@@ -146,6 +175,8 @@ export function LineChart({
   const ih = height - PAD.top - PAD.bottom;
   const x = (i: number) => PAD.left + (i / (n - 1)) * iw;
   const y = (v: number) => PAD.top + ih - ((Math.max(v, yMin) - yMin) / (yMax - yMin)) * ih;
+
+  const plot = { yMin, yMax, n, smooth, box: { left: PAD.left, top: PAD.top, w: iw, h: ih } };
 
   function onMove(e: React.PointerEvent<SVGSVGElement>) {
     const r = svg.current!.getBoundingClientRect();
@@ -211,28 +242,12 @@ export function LineChart({
                       <stop offset="1" className="area-bottom" style={s.color ? { stopColor: s.color } : undefined} />
                     </linearGradient>
                   </defs>
-                  <path
-                    className="area-fill"
-                    d={runs(s.values, n, x, y)
-                      .map(r => `${runPath(r, smooth)}L${r[r.length - 1][0].toFixed(1)},${PAD.top + ih}L${r[0][0].toFixed(1)},${PAD.top + ih}Z`)
-                      .join('')}
-                    fill={`url(#${fillId}${k})`}
-                  />
+                  <SeriesShape part="area" values={s.values} {...plot} className="area-fill" fill={`url(#${fillId}${k})`} />
                 </g>
               ) : null,
             )}
           {series.map(s => (
-            // The main line gets pathLength 1 so it can draw itself in with one dash offset;
-            // the dashed quiet line keeps real lengths for its dash pattern.
-            <path
-              key={s.name}
-              d={runs(s.values, n, x, y)
-                .map(r => runPath(r, smooth))
-                .join('')}
-              pathLength={s.style === 'main' ? 1 : undefined}
-              className={`ln ${s.style} ${s.style === 'main' ? 'draw' : ''}`}
-              style={s.color ? { stroke: s.color } : undefined}
-            />
+            <SeriesShape key={s.name} part="line" values={s.values} {...plot} className={`ln ${s.style} ${s.style === 'main' ? 'draw' : ''}`} style={s.color ? { stroke: s.color } : undefined} />
           ))}
           {placeMarks(
             marks
@@ -247,20 +262,20 @@ export function LineChart({
                 return { ...mk, px: x(mk.x), py: y(a + (b - a) * (mk.x - i0)) };
               })
               .filter(mk => mk != null),
-          ).map(mk => (
-            <g key={mk.label + mk.x}>
-              <circle cx={mk.px} cy={mk.py} r="4.5" className="mark" />
-              <text x={mk.px} y={mk.py - 10 - mk.row * 15} className="tick strong" textAnchor="middle">
+          ).map((mk, i) => (
+            <g key={`${mk.label}${i}`} className="mark-at" style={{ transform: `translate(${mk.px}px, ${mk.py}px)` }}>
+              <circle r="4.5" className="mark" />
+              <text y={-10 - mk.row * 15} className="tick strong" textAnchor="middle">
                 {mk.label}
               </text>
             </g>
           ))}
           {hover != null && (
             <g>
-              <line x1={hx} x2={hx} y1={PAD.top} y2={PAD.top + ih} className="cross" />
+              <line y1={PAD.top} y2={PAD.top + ih} className="cross follow" style={{ transform: `translateX(${hx}px)` }} />
               {series.map(s => {
                 const v = s.values[hover];
-                return v == null ? null : <circle key={s.name} cx={hx} cy={y(v)} r="4" className={`dot ${s.style}`} style={s.color ? { fill: s.color } : undefined} />;
+                return v == null ? null : <circle key={s.name} r="4" className={`dot follow ${s.style}`} style={{ fill: s.color, transform: `translate(${hx}px, ${y(v)}px)` }} />;
               })}
             </g>
           )}
@@ -286,6 +301,18 @@ export function LineChart({
   );
 }
 
+/** A small line without axes, for a table row: the direction of the last weeks. */
+export function Sparkline({ values, width = 72, height = 26, label }: { values: number[]; width?: number; height?: number; label: string }) {
+  const lo = Math.min(...values);
+  const span = Math.max(...values) - lo;
+  const pts = values.map((v, i): Pt => [2 + (i / (values.length - 1)) * (width - 4), span ? height - 3 - ((v - lo) / span) * (height - 6) : height / 2]);
+  return (
+    <svg className="sparkline" viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img" aria-label={label}>
+      <path d={runPath(pts, false)} pathLength={1} />
+    </svg>
+  );
+}
+
 interface BarsProps {
   data: { label: string; a: number; b: number; a_s: string; b_s: string }[];
   names: [string, string]; // a: quiet, b: main
@@ -307,6 +334,11 @@ export function PairBars({ data, names, ariaLabel, height = 180, onPick, selecte
   const ih = height - PAD.top - PAD.bottom;
   const slot = iw / data.length;
   const bw = Math.min(22, slot / 3);
+  const shares = useTween(data.flatMap(d => [d.a / yMax, d.b / yMax])); // another month: the bars grow or shrink to it
+  const bar = (i: number) => {
+    const v = shares.length === data.length * 2 ? shares[i] : 0;
+    return { y: PAD.top + ih - v * ih, height: Math.max(0, v * ih) };
+  };
   const y = (v: number) => PAD.top + ih - (v / yMax) * ih;
   return (
     <figure className="chart">
@@ -336,14 +368,14 @@ export function PairBars({ data, names, ariaLabel, height = 180, onPick, selecte
             const cx = PAD.left + slot * i + slot / 2;
             return (
               <g
-                key={d.label}
+                key={i}
                 onPointerEnter={() => setHover(i)}
                 onClick={onPick ? () => onPick(i) : undefined}
                 style={{ cursor: onPick ? 'pointer' : undefined, '--i': i } as React.CSSProperties}
               >
                 <rect x={PAD.left + slot * i} y={PAD.top} width={slot} height={ih} rx="6" className={`hit ${hover === i ? 'on' : ''}`} />
-                <rect x={cx - bw - 1} y={y(d.a)} width={bw} height={Math.max(0, PAD.top + ih - y(d.a))} rx="2" className="bar quiet" />
-                <rect x={cx + 1} y={y(d.b)} width={bw} height={Math.max(0, PAD.top + ih - y(d.b))} rx="2" className="bar main" />
+                <rect x={cx - bw - 1} width={bw} {...bar(i * 2)} rx="2" className="bar quiet" />
+                <rect x={cx + 1} width={bw} {...bar(i * 2 + 1)} rx="2" className="bar main" />
                 <text x={cx} y={height - 6} className={`tick ${hover === i || selected === i ? 'strong' : ''}`} textAnchor="middle">
                   {d.label}
                 </text>

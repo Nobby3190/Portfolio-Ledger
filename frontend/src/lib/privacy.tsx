@@ -14,18 +14,19 @@ export function Money({ value, className }: { value: string | null | undefined; 
 const shown = new Map<string, number>();
 const SPLIT = /^([^\d]*)([\d,]+(?:\.(\d+))?)(.*)$/;
 
-/** Money for the big figures: rolls from the last shown value to the new one (0 the first time). */
-export function RollingMoney({ id, value, className }: { id: string; value: string | null | undefined; className?: string }) {
-  const hidden = useContext(PrivacyContext);
+/** Money for the big figures: rolls from the last shown value to the new one (0 the first time; with
+ *  `settled` the first value just shows, for table rows). `open`: a market price, never masked. */
+export function RollingMoney({ id, value, className, settled = false, open = false }: { id: string; value: string | null | undefined; className?: string; settled?: boolean; open?: boolean }) {
+  const hidden = useContext(PrivacyContext) && !open;
   const reduce = useReducedMotion();
   const m = value == null ? null : SPLIT.exec(value);
   const target = m ? Number(m[2].replace(/,/g, '')) : null;
   const still = hidden || reduce || target == null;
-  const [n, setN] = useState(() => (still ? target : (shown.get(id) ?? 0)));
+  const [n, setN] = useState(() => (still ? target : (shown.get(id) ?? (settled ? target : 0))));
 
   useEffect(() => {
     if (target == null) return;
-    const from = shown.get(id) ?? 0;
+    const from = shown.get(id) ?? (settled ? target : 0);
     if (still || from === target) {
       shown.set(id, target);
       setN(target);
@@ -42,10 +43,10 @@ export function RollingMoney({ id, value, className }: { id: string; value: stri
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [id, target, still]);
+  }, [id, target, still, settled]);
 
   if (value == null) return null;
-  if (hidden || !m || n == null || n === target) return <Money className={className} value={value} />;
+  if (hidden || !m || n == null || n === target) return open ? <span className={className}>{value}</span> : <Money className={className} value={value} />;
   const digits = m[3]?.length ?? 0;
   const text = n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   return (

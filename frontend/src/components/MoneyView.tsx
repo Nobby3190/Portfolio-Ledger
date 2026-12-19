@@ -5,6 +5,7 @@ import { Money, PrivacyContext, RollingMoney, Trend } from '../lib/privacy';
 import type { MonthReport, RecurringRule, State } from '../types';
 import { TxList } from './Activity';
 import { Donut, PairBars } from './Charts';
+import { Collapse } from './Collapse';
 import { YearView } from './YearView';
 
 const FLOW_KINDS = ['income', 'expense', 'transfer', 'repay'];
@@ -77,6 +78,7 @@ function MonthView({
   const [report, setReport] = useState<MonthReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openCat, setOpenCat] = useState<number | null>(null); // the tile showing its 子類別
+  const [shutting, setShutting] = useState<number | null>(null); // keeps its full width until it has slid shut
   const [catMode, setCatModeState] = useState(readCatMode);
   const [pieHover, setPieHover] = useState<number | null>(null);
   const setCatMode = (k: CatMode) => {
@@ -307,7 +309,7 @@ function MonthView({
               const kids = (c.children ?? []).filter(k => m.is_future || k.spent !== '0' || k.budget);
               const open = openCat === c.id && kids.length > 0;
               return (
-                <div key={c.id} className={`cat-tile ${st} ${open ? 'open' : ''}`} style={{ '--t': categoryTone(c.name, 'expense') } as React.CSSProperties}>
+                <div key={c.id} className={`cat-tile ${st} ${open || shutting === c.id ? 'open' : ''}`} style={{ '--t': categoryTone(c.name, 'expense') } as React.CSSProperties}>
                   <span className="cat-tile-top">
                     <IconBadge name={categoryIcon(c.name, 'expense')} tone="expense" category={c.name} />
                     {!m.is_future && <span className="num muted small">{Math.round(c.share * 100)}%</span>}
@@ -329,12 +331,15 @@ function MonthView({
                       <Money className="num" value={c.delta} />
                     </span>
                   )}
-                  {kids.length > 0 && !open && (
-                    <button type="button" className="quiet cat-tile-more" aria-expanded={false} onClick={() => setOpenCat(c.id)}>
+                  {kids.length > 0 && !open && shutting !== c.id && (
+                    <button type="button" className="quiet cat-tile-more" aria-expanded={false} onClick={() => {
+                        setShutting(openCat);
+                        setOpenCat(c.id);
+                      }}>
                       {`${kids.length} 個子類別 ▾`}
                     </button>
                   )}
-                  {open && (
+                  <Collapse open={open} onClosed={() => setShutting(s => (s === c.id ? null : s))}>
                     <div className="cat-kids">
                       {kids.map(k => {
                         const kr = k.budget_ratio;
@@ -357,11 +362,14 @@ function MonthView({
                         );
                       })}
                       {/* one 收起, at the end of the list: a long list would push a toggle above it off screen */}
-                      <button type="button" className="quiet cat-tile-more" aria-expanded onClick={() => setOpenCat(null)}>
+                      <button type="button" className="quiet cat-tile-more" aria-expanded onClick={() => {
+                        setShutting(c.id);
+                        setOpenCat(null);
+                      }}>
                         收起子類別 ▴
                       </button>
                     </div>
-                  )}
+                  </Collapse>
                 </div>
               );
             })}
