@@ -99,13 +99,15 @@ def fetch_valuations(client: httpx.Client) -> list[tuple[str, Decimal | None, De
         raise ProviderError(f"本益比下載失敗：{e}") from e
 
 
-def fetch_all(client: httpx.Client) -> list[Security]:
-    out = []
-    for url, parse in ((TWSE_URL, parse_twse), (TPEX_URL, parse_tpex)):
+def fetch_all(client: httpx.Client) -> tuple[list[Security], list[str]]:
+    """(securities, errors): one exchange being down does not lose the other's closes."""
+    out: list[Security] = []
+    errors = []
+    for label, url, parse in (("上市", TWSE_URL, parse_twse), ("上櫃", TPEX_URL, parse_tpex)):
         try:
             resp = client.get(url)
             resp.raise_for_status()
             out += parse(resp.json())
         except (httpx.HTTPError, ValueError) as e:
-            raise ProviderError(f"台股報價下載失敗：{e}") from e
-    return out
+            errors.append(f"{label}報價下載失敗：{e}")
+    return out, errors

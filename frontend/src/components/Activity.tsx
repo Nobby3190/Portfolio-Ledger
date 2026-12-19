@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { Fragment, type ReactNode, useContext, useState } from 'react';
 import { IconBadge, toneOf, txIcon } from '../lib/icons';
 import { FreshContext } from '../lib/motion';
 import { Money } from '../lib/privacy';
@@ -57,12 +57,17 @@ export function TxList({ rows, onEdit, months = true }: { rows: TxRow[]; onEdit(
 export function TxLine({ t, onEdit }: { t: TxRow; onEdit(id: number): void }) {
   const fresh = useContext(FreshContext).has(t.id);
   let title: string;
-  const sub: string[] = [];
+  const sub: ReactNode[] = [];
   if (t.kind === 'transfer') {
     title = `轉帳 ${t.account} → ${t.to_account}`;
-    if (t.received) sub.push(`轉入 ${t.received}`);
+    if (t.received) sub.push(<>轉入 <Money value={t.received} /></>);
   } else if (t.kind === 'repay') {
     title = `還款 ${t.account} → ${t.to_account}`;
+    sub.push(
+      <>
+        本金 <Money value={t.principal} />・利息 <Money value={t.interest} />
+      </>,
+    );
   } else if (t.kind === 'income' || t.kind === 'expense') {
     title = t.category ?? t.label;
     sub.push(t.account);
@@ -90,7 +95,16 @@ export function TxLine({ t, onEdit }: { t: TxRow; onEdit(id: number): void }) {
               </span>
             )}
           </span>
-          {sub.length > 0 && <span className="sub ellipsis">{sub.join('　')}</span>}
+          {sub.length > 0 && (
+            <span className="sub ellipsis">
+              {sub.map((x, i) => (
+                <Fragment key={i}>
+                  {i > 0 && '　'}
+                  {x}
+                </Fragment>
+              ))}
+            </span>
+          )}
         </span>
       </span>
       <span className="cell r">

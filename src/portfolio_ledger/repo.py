@@ -157,6 +157,12 @@ def upsert_securities(db: Db, items: Iterable[Security]) -> None:
         )
 
 
+def tw_quote_date(db: Db) -> str:
+    """The day the Taiwan closes are for; of 上市 and 上櫃, the one further behind ('' before any)."""
+    rows = db.query("SELECT max(last_date) AS d FROM securities WHERE market IN ('TWSE', 'TPEX') GROUP BY market")
+    return min((r["d"] or "" for r in rows), default="")
+
+
 def count_tw_securities(db: Db) -> int:
     return db.query("SELECT COUNT(*) FROM securities WHERE market IN ('TWSE', 'TPEX')")[0][0]
 
@@ -256,13 +262,24 @@ def txs_in_group(db: Db, group: str) -> list[Tx]:
 
 
 def replace_txs(db: Db, remove_ids: list[int], add: list[Tx]) -> list[int]:
-    """Delete and insert in one transaction (edits of two-legged transfers)."""
+    """Delete and insert in one transaction (edits of two-legged transfers). The new rows take over the
+    removed ones' ids, the same account's first: ids order a day's rows, so an edit must not move them."""
     ids = []
     with db.write() as c:
+        free = []  # (id, account) of the removed rows
         for i in remove_ids:
+            free += [(r["id"], r["account_id"]) for r in c.execute("SELECT id, account_id FROM transactions WHERE id = ?", (i,))]
             c.execute("DELETE FROM transactions WHERE id = ?", (i,))
+        reuse: list[int | None] = []
         for t in add:
-            cur = c.execute(f"INSERT INTO transactions ({_TX_COLS}) VALUES ({_TX_MARKS})", _tx_values(t))
+            same = next((x for x in free if x[1] == t.account_id), None)
+            if same:
+                free.remove(same)
+            reuse.append(same[0] if same else None)
+        for t, old_id in zip(add, reuse):
+            if old_id is None and free:
+                old_id = free.pop(0)[0]
+            cur = c.execute(f"INSERT INTO transactions (id, {_TX_COLS}) VALUES (?, {_TX_MARKS})", (old_id, *_tx_values(t)))
             ids.append(int(cur.lastrowid or 0))
     return ids
 
@@ -452,11 +469,11 @@ def closes_from(db: Db, symbol: str, start: str) -> list[tuple[str, Decimal]]:
 
 
 def put_fx(db: Db, rows: Iterable[tuple[str, str, Decimal]]) -> None:
-    """Market mid-rates. rows: (currency, date, rate in TWD). Never overwrites a bank board row."""
+    """Market mid-rates. rows: (currency, date, rate in TWD). A bank board row of the same day stays beside it."""
     with db.write() as c:
         c.executemany(
             "INSERT INTO fx_rates (currency, date, rate, source) VALUES (?, ?, ?, 'yahoo')"
-            " ON CONFLICT(currency, date) DO UPDATE SET rate = excluded.rate WHERE source = 'yahoo'",
+            " ON CONFLICT(currency, date, source) DO UPDATE SET rate = excluded.rate",
             [(cur, d, str(r)) for cur, d, r in rows],
         )
 
@@ -472,6 +489,7 @@ def put_board_fx(db: Db, source: str, rows: Iterable[tuple[str, str, Decimal, De
 
 def fx_on(db: Db, currency: str, date: str | None = None, prefer: str | None = None) -> tuple[Decimal, str] | None:
     """The rate on `date` or the closest earlier day; without a date (or nothing earlier), the newest.
+    A day with both a bank board and a market rate gives the board's.
 
     With `prefer` (a source such as 'cathay') and no date, the newest row from that source wins when
     there is one, so valuation follows the bank board even if a later market rate exists.
@@ -480,7 +498,7 @@ def fx_on(db: Db, currency: str, date: str | None = None, prefer: str | None = N
         return Decimal(1), date or ""
     if date:
         rows = db.query(
-            "SELECT rate, date FROM fx_rates WHERE currency = ? AND date <= ? ORDER BY date DESC LIMIT 1",
+            "SELECT rate, date FROM fx_rates WHERE currency = ? AND date <= ? ORDER BY date DESC, source = 'yahoo' LIMIT 1",
             (currency, date),
         )
         if rows:
@@ -492,7 +510,7 @@ def fx_on(db: Db, currency: str, date: str | None = None, prefer: str | None = N
         )
         if rows:
             return Decimal(rows[0]["rate"]), rows[0]["date"]
-    rows = db.query("SELECT rate, date FROM fx_rates WHERE currency = ? ORDER BY date DESC LIMIT 1", (currency,))
+    rows = db.query("SELECT rate, date FROM fx_rates WHERE currency = ? ORDER BY date DESC, source = 'yahoo' LIMIT 1", (currency,))
     return (Decimal(rows[0]["rate"]), rows[0]["date"]) if rows else None
 
 

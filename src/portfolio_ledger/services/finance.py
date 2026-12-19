@@ -279,7 +279,8 @@ def year_report(lg: Ledger, year: str | int | None = None) -> dict[str, Any]:
         worth = {"start": fmt.money(start), "end": fmt.money(end), "change": fmt.money(end - start, signed=True),
                  "pct": fmt.pct(end - start, start) if start > 0 else None, "sign": fmt.sign(end - start)}  # fmt: skip
 
-    years = sorted({int(m[:4]) for m in flows} | {today.year})
+    # Not next year's: a December charge on January's bill would add a tab that cannot be opened yet.
+    years = sorted({int(m[:4]) for m in flows if int(m[:4]) <= today.year} | {today.year})
     return {
         "year": y,
         "label": f"{y} 年",

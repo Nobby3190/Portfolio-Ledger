@@ -46,6 +46,7 @@ class ReadOnlyDb(Db):
         self.lock = threading.RLock()
         self.version = 0
         self.txs = None
+        self._depth = 0
         have = self.conn.execute("PRAGMA user_version").fetchone()[0]
         want = max(int(f.name.split("_", 1)[0]) for f in MIGRATIONS.glob("*.sql"))
         if have != want:

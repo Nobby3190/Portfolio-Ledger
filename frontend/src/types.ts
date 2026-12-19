@@ -64,6 +64,8 @@ export interface TxRow {
   currency: string;
   account: string;
   note: string;
+  principal?: string; // 還款 only, like interest: kept out of the note so 隱藏金額 can mask them
+  interest?: string;
   category: string | null;
   to_account: string | null;
   received: string | null;

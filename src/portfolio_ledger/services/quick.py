@@ -79,6 +79,7 @@ class Command:
     gross: bool = False  # 息 … 稅前: the amount is before 預扣稅／二代健保, which are taken off
     note: str = ""
     missing: tuple[str, ...] = ()  # positional fields not typed yet
+    keep: frozenset[int] = frozenset()  # set by Ledger.build: archived accounts an edited entry may stay in
 
 
 def number(tok: str) -> Decimal:
@@ -104,6 +105,8 @@ def ratio(tok: str) -> Decimal:
     for sep in (":", "拆", "比"):
         if sep in tok:
             a, b = tok.split(sep, 1)
+            if number(a) <= 0:
+                raise ParseError(f"「{tok}」不是分割比例，例如 1:10")
             return number(b) / number(a)
     return number(tok)
 

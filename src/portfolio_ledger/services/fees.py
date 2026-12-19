@@ -20,10 +20,14 @@ def _floor(d: Decimal) -> Decimal:
 
 
 def tw_kind(code: str) -> str:
-    """stock / etf / bond_etf, from the code alone: ETFs start with 00, bond ETFs end in B."""
+    """stock / etf / bond_etf, from the code alone: ETFs start with 00, bond ETFs end in B (主動式: D)."""
     if code.startswith("00"):
-        return "bond_etf" if code.endswith("B") else "etf"
+        return "bond_etf" if code.endswith(("B", "D")) else "etf"
     return "stock"
+
+
+def is_active_bond_etf(code: str) -> bool:
+    return code.startswith("00") and code.endswith("D")
 
 
 def tw_fee(gross: Decimal, discount: Decimal = DEFAULT_DISCOUNT, minimum: Decimal = DEFAULT_MIN_FEE) -> Decimal:
@@ -32,10 +36,11 @@ def tw_fee(gross: Decimal, discount: Decimal = DEFAULT_DISCOUNT, minimum: Decima
     return max(_floor(gross * FEE_RATE * discount), minimum)
 
 
-def tw_tax(gross: Decimal, kind: str, date: str, daytrade: bool = False) -> Decimal:
-    """Sell side only; callers don't call this for buys."""
+def tw_tax(gross: Decimal, kind: str, date: str, daytrade: bool = False, active: bool = False) -> Decimal:
+    """Sell side only; callers don't call this for buys. active: a 主動式 bond ETF, which the exemption
+    does not cover (the bill extending it to 2036 and to these was still in the 立法院 on 2026-12-19)."""
     if kind == "bond_etf":
-        rate = Decimal(0) if date <= BOND_ETF_EXEMPT_UNTIL else TAX_ETF
+        rate = Decimal(0) if date <= BOND_ETF_EXEMPT_UNTIL and not active else TAX_ETF
     elif kind == "etf":
         rate = TAX_ETF
     else:

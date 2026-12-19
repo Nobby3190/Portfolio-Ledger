@@ -89,7 +89,7 @@ export function toLine(f: TxFields, today: string): string {
   switch (f.kind) {
     case 'expense':
     case 'income':
-      add(f.kind === 'expense' ? '支出' : '收入', clean(f.amount), word(f.category), acct);
+      add(f.kind === 'expense' ? '支出' : '收入', clean(f.amount), word(f.category), acct, f.fx && `匯 ${clean(f.fx)}`);
       break;
     case 'transfer':
       add('轉', clean(f.amount), acct, f.to_account && `@${f.to_account}`, f.fx && `匯 ${clean(f.fx)}`);
@@ -113,13 +113,13 @@ export function toLine(f: TxFields, today: string): string {
     }
     case 'cash_dividend':
       // 稅前: Python takes off 預扣稅／二代健保 (or the 稅 typed) and stores what arrived.
-      add('息', word(f.symbol), clean(f.amount), f.gross && '稅前', acct, f.gross && f.tax && `稅 ${clean(f.tax)}`);
+      add('息', word(f.symbol), clean(f.amount), f.gross && '稅前', acct, f.gross && f.tax && `稅 ${clean(f.tax)}`, f.fx && `匯 ${clean(f.fx)}`);
       break;
     case 'more':
       // 還款: the loan is `account`, the payer `to_account`; no amount = this month's scheduled payment.
       if (f.more === 'repay') add('還', clean(f.amount), acct, f.to_account && `@${f.to_account}`, f.interest && `利 ${clean(f.interest)}`);
-      else if (f.more === 'deposit' || f.more === 'withdraw') add(f.more === 'deposit' ? '存' : '提', clean(f.amount), f.more === 'deposit' && f.opening && '期初', acct);
-      else add(f.more === 'stock_dividend' ? '配股' : '拆', word(f.symbol), clean(f.qty), acct);
+      else if (f.more === 'deposit' || f.more === 'withdraw') add(f.more === 'deposit' ? '存' : '提', clean(f.amount), f.more === 'deposit' && f.opening && '期初', acct, f.fx && `匯 ${clean(f.fx)}`);
+      else add(f.more === 'stock_dividend' ? '配股' : '拆', word(f.symbol), clean(f.qty), acct, f.fx && `匯 ${clean(f.fx)}`);
       break;
   }
   if (f.date && f.date !== today) parts.push(f.date);
@@ -207,6 +207,7 @@ export function Composer({ state, open, onClose, onSaved }: Props) {
   function switchKind(kind: ComposerKind) {
     if (kind === f.kind) return;
     setF(prev => ({ ...blank(state, kind), date: prev.date, note: prev.note, amount: prev.amount }));
+    setRepeat(false); // 定期定額 ticks 每月重複; another kind of entry must not inherit it
     setNewCat(false);
     setError(null);
   }
@@ -245,7 +246,10 @@ export function Composer({ state, open, onClose, onSaved }: Props) {
     onSaved(r.state, '已刪除');
   }
 
-  const accounts = state.accounts.filter(a => !a.archived);
+  // An entry being edited may stay in its account even if that was archived since.
+  const own = editing ? [open.fields?.account, open.fields?.to_account] : [];
+  const accounts = state.accounts.filter(a => !a.archived || own.includes(a.name));
+  const currencyOf = (name: string) => accounts.find(a => a.name === name)?.currency;
   const acctCur = accounts.find(a => a.name === f.account)?.currency;
   const ccy = acctCur && acctCur !== 'TWD' ? acctCur : 'NT$';
   const cats = state.categories.filter(c => !c.archived && c.kind === (f.kind === 'income' ? 'income' : 'expense'));
@@ -510,7 +514,8 @@ export function Composer({ state, open, onClose, onSaved }: Props) {
               <AccountSelect
                 accounts={accounts}
                 value={f.account}
-                onChange={account => set({ account })}
+                // a rate belongs to its currency: it goes when the account's currency changes
+                onChange={account => set({ account, fx: usesSymbol || currencyOf(account) === currencyOf(f.account) ? f.fx : '' })}
                 placeholder={usesSymbol ? '自動（依代號）' : undefined}
               />
             </Field>

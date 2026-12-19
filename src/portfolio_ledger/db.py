@@ -30,6 +30,7 @@ class Db:
         self.lock = threading.RLock()
         self.version = 0  # bumped around every write: caches of what the database holds key on it
         self.txs: tuple[int, list[Any]] | None = None  # repo.list_txs, at that version
+        self._depth = 0  # nested write() blocks
         self._migrate()
 
     def _migrate(self) -> None:
@@ -43,16 +44,21 @@ class Db:
 
     @contextmanager
     def write(self) -> Iterator[sqlite3.Connection]:
-        """A transaction: commits on success, rolls back on any exception."""
+        """A transaction: commits on success, rolls back on any exception. Blocks nest: only the outermost
+        one commits or rolls back, so several repo writes can be saved together."""
         with self.lock:
             self.version += 1  # also before: a read inside the transaction already sees its changes
+            self._depth += 1
             try:
                 yield self.conn
-                self.conn.commit()
+                if self._depth == 1:
+                    self.conn.commit()
             except BaseException:
-                self.conn.rollback()
+                if self._depth == 1:
+                    self.conn.rollback()
                 raise
             finally:
+                self._depth -= 1
                 self.version += 1
 
     def query(self, sql: str, params: tuple | dict = ()) -> list[sqlite3.Row]:

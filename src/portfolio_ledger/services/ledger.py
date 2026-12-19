@@ -13,7 +13,7 @@ import re
 import threading
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date as Date
 from datetime import datetime, time, timedelta
 from decimal import ROUND_FLOOR, Decimal, InvalidOperation
@@ -78,6 +78,14 @@ INVEST_LABELS = ("台股", "美股", "港股", "海外股", "債券")  # the inv
 log = logging.getLogger(__name__)
 
 
+# What each entry can use of 費 稅 匯 總; anything else typed is refused rather than silently dropped.
+_TRADE = {"fee", "tax", "fx", "total"}
+USABLE = {
+    "buy": _TRADE, "sell": _TRADE, "holding_in": _TRADE, "cash_dividend": {"tax", "fx"}, "dca": {"fee"}, "repay": set(),
+}  # fmt: skip
+EXTRA_WORDS = {"fee": "費", "tax": "稅", "fx": "匯", "total": "總"}
+
+
 class EntryError(ValueError):
     pass
 
@@ -134,7 +142,8 @@ class Ledger:
         self._lock = threading.RLock()
         self._us_misses: dict[str, str] = {}  # symbols Yahoo didn't know, so typing doesn't refetch them
         self.status: dict[str, Any] = {"refreshed_at": None, "errors": [], "running": False}
-        self._filled: set[tuple[str, str]] = set()  # 定額 gaps already fetched from Yahoo
+        self._filled: set[tuple[str, str]] = set()  # 定額 gaps fetched from Yahoo since the last refresh
+        self._final: set[tuple[str, str]] = set()  # foreign (symbol, day) closes fetched after that day's close
         self._valued: tuple[tuple[int, Date], dict[str, Any]] | None = None  # the last _valuation, by db version
         self._convert_openings()
 
@@ -209,7 +218,7 @@ class Ledger:
                     new = group[1]
                 else:
                     try:
-                        acc = self._pick_account(Command("expense"), None, name)
+                        acc = self._pick_account(self._any_account(), None, name)
                     except EntryError:
                         continue
                     new = renames.get(acc.id or 0)
@@ -244,6 +253,12 @@ class Ledger:
         if name in taken or any(f"{name}-{c}" in taken for c in currencies):
             raise EntryError(f"已經有叫「{name}」的帳戶")
         by_cur = {a.currency: a for a in parts}
+        with self.db.write():  # all or nothing
+            self._write_group(name, old, type_, color, currencies, parts, by_cur)
+
+    def _write_group(
+        self, name: str, old: str | None, type_: str, color: str | None, currencies: list[str], parts: list[Account], by_cur: dict[str, Account]
+    ) -> None:
         rules = self._renamed_rules({a.id or 0: f"{name}-{a.currency}" for a in parts}, (old, name) if old else None)
         for a in parts:  # rename / restore / retire existing parts
             a.name, a.group_name, a.type, a.color = f"{name}-{a.currency}", name, type_, color
@@ -320,17 +335,20 @@ class Ledger:
             acc.statement_day = _optional_day(data.get("statement_day"), "結帳日")
             acc.pay_day = _optional_day(data.get("pay_day"), "扣款日")
         autopay = str(data.get("autopay") or "").strip() if type_ == "credit" else ""
+        if acc.archived:
+            autopay = ""  # a card put away is not paid any more
         if autopay and (acc.statement_day is None or acc.pay_day is None):
             raise EntryError("自動扣繳要先填結帳日和扣款日")
-        if acc_id is not None and old is not None and old.type == "credit" and type_ != "credit":
-            self._drop_autopay(old)  # no longer a card: its autopay would fail every month
-        rules = self._renamed_rules({acc.id: name}) if acc.id is not None else []
-        saved = repo.save_account(self.db, acc)
-        for r in rules:  # rules naming the old @帳戶 keep working
-            repo.save_recurring(self.db, r)
-        if type_ == "credit":
-            acc.id = saved
-            self._save_autopay(acc, autopay)
+        with self.db.write():  # all or nothing: a refused autopay must not leave the account half saved
+            if acc_id is not None and old is not None and old.type == "credit" and (type_ != "credit" or acc.archived):
+                self._drop_autopay(old)  # no longer a card in use: its autopay would fail every month
+            rules = self._renamed_rules({acc.id: name}) if acc.id is not None else []
+            saved = repo.save_account(self.db, acc)
+            for r in rules:  # rules naming the old @帳戶 keep working
+                repo.save_recurring(self.db, r)
+            if type_ == "credit" and not acc.archived:
+                acc.id = saved
+                self._save_autopay(acc, autopay)
         return saved
 
     # ── 信用卡自動扣繳: one monthly 還 @卡 @付款帳戶 rule per card ──
@@ -346,7 +364,7 @@ class Ledger:
                 continue
             names = [n for n in (cmd.account, cmd.to_account) if n]
             try:
-                accs = [self._pick_account(Command("expense"), None, n) for n in names]
+                accs = [self._pick_account(self._any_account(), None, n) for n in names]
             except EntryError:
                 continue
             if any(a.id == card.id for a in accs):
@@ -446,16 +464,27 @@ class Ledger:
 
     # ── command line ────────────────────────────────────────────────────
 
+    def _any_account(self) -> Command:
+        """For _pick_account when reading what a stored rule names: archived accounts count too."""
+        return Command("expense", keep=frozenset(a.id or 0 for a in repo.list_accounts(self.db, True)))
+
     def _pick_account(self, cmd: Command, sec: Security | None, name: str | None = None) -> Account:
-        """The account named by `name` (or cmd.account), else a sensible default for the line."""
-        accounts = repo.list_accounts(self.db)
-        if not accounts:
+        """The account named by `name` (or cmd.account), else a sensible default for the line.
+
+        An archived account is never picked, unless it is in cmd.keep and named in full."""
+        everything = repo.list_accounts(self.db, True)
+        accounts = [a for a in everything if not a.archived]
+        if not accounts and not cmd.keep:
             raise EntryError("還沒有帳戶，先到「帳戶」新增一個")
         name = name if name is not None else cmd.account
         if name:
             q = name.lower()
-            exact = [a for a in accounts if a.name.lower() == q]
-            group = [a for a in accounts if (a.group_name or "").lower() == q]
+            usable = [a for a in everything if not a.archived or a.id in cmd.keep]
+            exact = [a for a in usable if a.name.lower() == q]
+            group = [a for a in usable if (a.group_name or "").lower() == q]
+            if not exact and not group and any(q in (a.name.lower(), (a.group_name or "").lower()) for a in everything):
+                # Not a partial match then: @台新 must not end up in 台新信用卡 once 台新 is archived.
+                raise EntryError(f"帳戶「{name}」已封存，要用的話先到「帳戶」取消封存")
             if not exact and group:
                 # A multi-currency account: the security's currency picks the part.
                 fit = [a for a in group if sec is not None and a.currency == sec.currency] or (group if len(group) == 1 else [])
@@ -560,7 +589,12 @@ class Ledger:
             raise EntryError("日期不能在未來")
         if cmd.interest is not None and cmd.action != "repay":
             raise EntryError("「利」只用在還款")
+        for field, word in EXTRA_WORDS.items():
+            if getattr(cmd, field) is not None and field not in USABLE.get(cmd.action, {"fx"}):
+                raise EntryError(f"{TX_KINDS.get(cmd.action, '這種紀錄')}不能寫「{word}」")
         skip = self._edit_ids(edit_id)
+        if skip:  # an edit may stay in its account even if that was archived since
+            cmd = replace(cmd, keep=frozenset(t.account_id for t in repo.list_txs(self.db) if t.id in skip))
         keep_id = edit_id if len(skip) == 1 and cmd.action not in ("transfer", "repay") else None
         if cmd.action == "transfer":
             draft = self._build_transfer(cmd, day)
@@ -620,17 +654,28 @@ class Ledger:
     # ── 定期定額 ──
 
     def _close_ready(self, sec: Security, day: str) -> bool:
-        """A close is final for days before today; today's only after the Taiwan close is out."""
+        """Whether the trading of `day` is over. Taiwan: past days, and today after the close is out. Elsewhere:
+        from 06:00 Taipei time the day after, since New York still trades past midnight here."""
         today = self.today()
+        now = taipei_now()
+        if not sec.is_tw:
+            yesterday = (today - timedelta(days=1)).isoformat()
+            return day < yesterday or (day == yesterday and (now.date() != today or now.time() >= time(6, 0)))
         if day < today.isoformat():
             return True
-        now = taipei_now()
-        return day == today.isoformat() and sec.is_tw and now.date() == today and now.time() >= time(14, 30)
+        return day == today.isoformat() and now.date() == today and now.time() >= time(14, 30)
 
     def _dca_close(self, sec: Security, day: str) -> tuple[str, Decimal]:
         """(trade date, close): the first trading day on or after `day` whose close is final."""
         def first() -> tuple[str, Decimal] | None:
-            return next(((d, c) for d, c in repo.closes_from(self.db, sec.symbol, day) if self._close_ready(sec, d)), None)
+            rows = repo.closes_from(self.db, sec.symbol, day)
+            for i, (d, c) in enumerate(rows):
+                # A foreign price may have been stored while trading (a quote refresh or a lookup at night):
+                # it counts as the close only with a later day after it, or fetched again once it was over.
+                sure = sec.is_tw or i + 1 < len(rows) or (sec.symbol, d) in self._final
+                if sure and self._close_ready(sec, d):
+                    return d, c
+            return None
 
         found = first()
         if (found is None or found[0] != day) and (sec.symbol, day) not in self._filled:
@@ -640,7 +685,10 @@ class Ledger:
             ysym = f"{sec.symbol}.TW" if sec.market == "TWSE" else f"{sec.symbol}.TWO" if sec.market == "TPEX" else sec.symbol
             try:
                 h = yahoo.chart(self.client, ysym, "1mo" if age < 25 else "6mo" if age < 170 else "5y")
-                repo.put_prices(self.db, [(sec.symbol, d, c) for d, c in h.closes])
+                closes = [(sec.symbol, d, c) for d, c in h.closes if self._close_ready(sec, d)]  # no intraday price
+                repo.put_prices(self.db, closes)
+                if not sec.is_tw:
+                    self._final |= {(s, d) for s, d, _ in closes}
                 found = first()
             except ProviderError as e:
                 log.info("定額 %s: %s", sec.symbol, e)
@@ -657,7 +705,7 @@ class Ledger:
         if qty <= 0:
             raise EntryError(f"{fmt.money(cmd.amount, sec.currency)} 不夠買 1 股（收盤 {fmt.price(close)}）")
         buy = Command("buy", symbol=sec.symbol, qty=qty, price=close, date=trade_day, account=cmd.account,
-                      fee=cmd.fee, note=cmd.note or DCA_NOTE)  # fmt: skip
+                      fee=cmd.fee, note=cmd.note or DCA_NOTE, keep=cmd.keep)  # fmt: skip
         draft = self._build_trade(buy, trade_day, keep_id)
         draft.dca = cmd.amount
         return draft
@@ -892,6 +940,8 @@ class Ledger:
         elif cmd.action == "cash_dividend":
             assert cmd.amount is not None
             amount = cmd.amount
+            if cmd.tax is not None and not cmd.gross:
+                raise EntryError("「稅」要和「稅前」一起寫；沒寫稅前時，金額就是實收")
             if cmd.gross:  # 稅前: take off 預扣稅／二代健保 (or the 稅 written); what's stored is what arrived
                 assert sec is not None
                 auto, _ = dividends.dividend_tax(cmd.amount, sec.market, cur)
@@ -941,7 +991,7 @@ class Ledger:
         """
         if sec.is_tw:
             fee = fees.tw_fee(gross, *self._fee_terms(acc))
-            tax = fees.tw_tax(gross, sec.kind, day) if action == "sell" else ZERO
+            tax = fees.tw_tax(gross, sec.kind, day, active=fees.is_active_bond_etf(sec.symbol)) if action == "sell" else ZERO
             return fee, tax
         if sec.market == "HK":
             fee, tax = fees.hk_fees(fmt.round_money(gross_sec, sec.currency), sec.kind)
@@ -1391,7 +1441,9 @@ class Ledger:
             est_exit = ZERO
             if sec is not None and sec.is_tw and close is not None:
                 gross = value.to_integral_value(rounding=ROUND_FLOOR)
-                est_exit = fees.tw_fee(gross, *self._fee_terms(acc)) + fees.tw_tax(gross, sec.kind, today)
+                est_exit = fees.tw_fee(gross, *self._fee_terms(acc)) + fees.tw_tax(
+                    gross, sec.kind, today, active=fees.is_active_bond_etf(sec.symbol)
+                )
             unrealized_twd = (value - est_exit) * fx_now - p.cost_twd
             h["qty"] += p.qty
             h["cost"] += p.cost
@@ -1683,7 +1735,6 @@ class Ledger:
                     continue  # a 還款 is listed once, on its interest row
                 loan, payer, principal, interest = repays[t.transfer_group]
                 paid = principal + interest
-                note = f"本金 {fmt.money(principal, cur)}・利息 {fmt.money(interest, cur)}" + (f"・{t.note}" if t.note else "")
                 txs.append(
                     {
                         "category": None, "to_account": loan.name, "received": None,
@@ -1691,7 +1742,8 @@ class Ledger:
                         "id": t.id, "date": t.date, "month": t.date[:7], "kind": "repay", "label": TX_KINDS["repay"], "symbol": None,
                         "name": None, "qty": None, "ratio": None, "price": None,
                         "amount": fmt.money(-paid, cur, signed=True), "sign": -1, "currency": cur,
-                        "account": payer.name, "note": note, "recurring": t.recurring_id is not None,
+                        "account": payer.name, "note": t.note, "principal": fmt.money(principal, cur),
+                        "interest": fmt.money(interest, cur), "recurring": t.recurring_id is not None,
                     }
                 )  # fmt: skip
                 continue
@@ -1984,20 +2036,32 @@ class Ledger:
 
     # ── quotes ──────────────────────────────────────────────────────────
 
-    def refresh(self, tw: bool = True, us: bool = True) -> None:
-        """Fetch quotes and FX for everything held. Errors are collected, never raised."""
+    def tw_quote_date(self) -> str:
+        return repo.tw_quote_date(self.db)
+
+    def refresh(self, tw: bool = True, us: bool = True) -> tuple[bool, bool]:
+        """Fetch quotes and FX for everything held. Errors are collected, never raised.
+
+        Returns whether the Taiwan closes and the rest (foreign quotes, FX) came through; a False is
+        worth retrying. A symbol Yahoo does not know is an error but not a failure: it would fail forever."""
         with self._lock:
             if self.status["running"]:
-                return
+                return False, False
             self.status["running"] = True
+        self._filled.clear()
         errors: list[str] = []
+        tw_ok = us_ok = True
         try:
             book = self._replay(repo.list_txs(self.db))
             held = {p.symbol for p in book.open_positions()} | set(repo.list_watchlist(self.db))  # and the 自選股
             known = repo.securities(self.db, held)
             if tw:
-                try:
-                    secs = twse.fetch_all(self.client)
+                secs, failed = twse.fetch_all(self.client)
+                for msg in failed:
+                    log.warning("%s", msg)
+                errors += failed
+                tw_ok = not failed
+                if secs:
                     repo.upsert_securities(self.db, secs)
                     repo.put_prices(
                         self.db,
@@ -2006,9 +2070,6 @@ class Ledger:
                     # The exchange feed is one day only: fill a month from Yahoo for the 一週 change, once.
                     tw_known = repo.securities(self.db, held)
                     self.backfill_prices([x for x in tw_known.values() if x.is_tw and not self._has_week(x)])
-                except ProviderError as e:
-                    log.warning("%s", e)
-                    errors.append(str(e))
                 try:
                     repo.put_dividend_events(self.db, [(s, d, c, None) for s, d, c in twse.fetch_ex_dividends(self.client)])
                     repo.put_valuations(self.db, twse.fetch_valuations(self.client))
@@ -2031,6 +2092,7 @@ class Ledger:
                     except ProviderError as e:
                         log.warning("%s", e)
                         errors.append(str(e))
+                        us_ok = us_ok and "找不到" in str(e)
                         continue
                     sec = known[sym]
                     if h.last:
@@ -2046,6 +2108,7 @@ class Ledger:
                 except ProviderError as e:
                     log.warning("%s", e)
                     errors.append(f"{cur} 匯率：{e}")
+                    us_ok = us_ok and "找不到" in str(e)
             if currencies and self.settings()["fx_source"] == "cathay":
                 try:
                     day, board = cathay.fetch_board(self.client if self.client_is_mock else None)
@@ -2058,10 +2121,12 @@ class Ledger:
                 except ProviderError as e:
                     log.warning("%s", e)
                     errors.append(f"{e}（暫時改用市場匯率）")
+                    us_ok = False
             self.snapshot()
         except Exception as e:  # never let the poller thread die
             log.exception("refresh failed")
             errors.append(f"更新失敗：{e}")
+            tw_ok = us_ok = False
         finally:
             with self._lock:
                 self.status = {
@@ -2069,6 +2134,7 @@ class Ledger:
                     "errors": errors,
                     "running": False,
                 }
+        return tw_ok, us_ok
 
     def _has_week(self, sec: Security) -> bool:
         if not sec.last_date:
