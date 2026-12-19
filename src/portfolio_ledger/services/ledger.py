@@ -1858,7 +1858,7 @@ class Ledger:
             ),
             "closed": closed,
             "transactions": txs,
-            "categories": self._categories(v["txs"]),
+            "categories": self._categories(),
             "account_groups": self._groups(v),
             "deposits": self._deposits(v),
             "loans": self._loans(v),
@@ -1880,18 +1880,13 @@ class Ledger:
             "today": self.today().isoformat(),
         }
 
-    def _categories(self, txs: list[Tx]) -> list[dict[str, Any]]:
-        """Income/expense categories, most used in the last 90 days first (the composer's chips), archived last."""
-        since = (self.today() - timedelta(days=90)).isoformat()
-        uses: dict[int, int] = {}
-        for t in txs:
-            if t.category_id and t.date >= since:
-                uses[t.category_id] = uses.get(t.category_id, 0) + 1
+    def _categories(self) -> list[dict[str, Any]]:
+        """Income/expense categories in the order set in 管理分類, archived last."""
         cats = repo.list_categories(self.db)  # archived too, for 管理分類 and the search filter
-        cats.sort(key=lambda c: (c.archived, -uses.get(c.id or 0, 0), c.sort, c.id or 0))
+        cats.sort(key=lambda c: (c.archived, c.sort, c.id or 0))
         count = repo.category_use_counts(self.db)  # all time, for 管理分類
         return [
-            {"id": c.id, "name": c.name, "kind": c.kind, "uses": uses.get(c.id or 0, 0), "parent_id": c.parent_id,
+            {"id": c.id, "name": c.name, "kind": c.kind, "parent_id": c.parent_id,
              "sort": c.sort, "count": count.get(c.id or 0, 0), "color": c.color, "archived": c.archived}
             for c in cats
         ]  # fmt: skip

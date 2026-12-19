@@ -4261,14 +4261,6 @@ body {
 }
 
 /* 管理分類 */
-.cat-admin + .cat-admin {
-  margin-top: 18px;
-}
-.cat-admin h3 {
-  margin: 0 0 6px;
-  font-size: 13px;
-  color: var(--muted);
-}
 .cat-admin-head,
 .cat-admin-row {
   display: grid;
@@ -4475,20 +4467,34 @@ body {
   padding: 4px;
   font-size: 13px;
 }
+/* The card is stretched to the height of the column beside it: the pie and its list sit in the middle
+   of that space rather than leaving it all underneath. */
+.cat-card {
+  display: flex;
+  flex-direction: column;
+}
 .cat-pie {
+  flex: 1;
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
   gap: 24px;
+}
+.cat-pie .donut {
+  justify-self: center;
+  width: min(260px, 100%);
+}
+.cat-label {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
 }
-@media (max-width: 760px) {
-  .cat-pie {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .cat-pie .donut {
-    max-width: 200px;
-    margin: 0 auto;
-  }
+.cat-label button {
+  padding: 0 4px;
+  font-size: inherit;
+}
+.cat-admin {
+  margin-top: 14px;
 }
 .donut {
   position: relative;

@@ -34,6 +34,11 @@ export default function App() {
   const [state, setState] = useState<State | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
+  const [catKind, setCatKind] = useState<'income' | 'expense'>('expense'); // the side 管理分類 opens on
+  const openCategories = (kind: 'income' | 'expense') => {
+    setCatKind(kind);
+    setPanel('categories');
+  };
   const [view, setViewState] = useState<View>('assets');
   const [composer, setComposer] = useState<ComposerOpen | null>(null);
   const [back, setBack] = useState<Panel>(null); // the panel to return to after editing from it
@@ -355,7 +360,7 @@ export default function App() {
                 )}
               </div>
             )}
-            {view === 'money' && <MoneyView state={state} onEdit={edit} onPanel={setPanel} />}
+            {view === 'money' && <MoneyView state={state} onEdit={edit} onPanel={setPanel} onCategories={openCategories} />}
             {view === 'plan' && <PlanView state={state} />}
           </main>
         </FreshContext.Provider>
@@ -368,6 +373,7 @@ export default function App() {
             state={state}
             open={composer}
             onClose={closeComposer}
+            onManageCategories={openCategories}
             onSaved={(s, message, follow) => {
               const before = new Set(state.transactions.map(t => t.id));
               const ids = s.transactions.filter(t => !before.has(t.id)).map(t => t.id);
@@ -382,7 +388,7 @@ export default function App() {
         {panel === 'accounts' && <AccountsPanel state={state} onState={setState} onClose={() => setPanel(null)} />}
         {panel === 'settings' && <SettingsPanel state={state} onState={setState} onClose={() => setPanel(null)} />}
         {panel === 'search' && <SearchPanel state={state} onEdit={editFromSearch} onClose={() => setPanel(null)} />}
-        {panel === 'categories' && <CategoriesPanel state={state} onState={setState} onClose={() => setPanel(null)} />}
+        {panel === 'categories' && <CategoriesPanel state={state} initial={catKind} onState={setState} onClose={() => setPanel(null)} />}
         {panel === 'recurring' && <RecurringPanel state={state} onState={setState} onToast={say} onClose={() => setPanel(null)} />}
         {toast && (
           <div key={toast.n} className={`toast ${toast.ok ? 'ok' : ''} ${toast.action ? 'has-action' : ''}`} role="status">

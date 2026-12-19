@@ -1,10 +1,13 @@
 import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { accountIcon, autoTone, CATEGORY_COLORS, categoryIcon, Icon, IconBadge, type IconName } from '../lib/icons';
+import { categoryTree } from '../lib/categories';
 import { accountColor, INSTITUTIONS, type Institution, type InstitutionKind, institutionOf, SWATCHES } from '../lib/institutions';
 import { useReducedMotion } from '../lib/motion';
 import { Money } from '../lib/privacy';
 import type { AccountGroup, AccountInput, AccountRow, Category, GroupInput, Settings, State } from '../types';
+
+const openSheets: HTMLElement[] = [];
 
 export function Sheet({
   title,
@@ -22,6 +25,12 @@ export function Sheet({
   actions?: ReactNode; // beside 關閉, e.g. a HelpTip
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Sheets can stack (管理分類 over 記一筆): Esc closes only the top one.
+  useEffect(() => {
+    const el = ref.current!;
+    openSheets.push(el);
+    return () => void openSheets.splice(openSheets.indexOf(el), 1);
+  }, []);
   const reduce = useReducedMotion();
   const [closing, setClosing] = useState(false);
   const closeRef = useRef(onClose);
@@ -36,7 +45,7 @@ export function Sheet({
     const prev = document.activeElement as HTMLElement | null;
     // Leave focus alone if a field inside (autoFocus) already took it.
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && requestClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && openSheets[openSheets.length - 1] === ref.current && requestClose();
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
@@ -898,7 +907,8 @@ export function SettingsPanel({ state, onState, onClose }: { state: State; onSta
 }
 
 /** 管理分類: name, colour, where it sits (子類別, one level) and its order; add, archive or delete. */
-export function CategoriesPanel({ state, onState, onClose }: { state: State; onState(s: State): void; onClose(): void }) {
+export function CategoriesPanel({ state, initial = 'expense', onState, onClose }: { state: State; initial?: Category['kind']; onState(s: State): void; onClose(): void }) {
+  const [kind, setKind] = useState(initial);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
 
   async function done(r: { ok: true; state: State } | { ok: false; error: string }) {
@@ -928,9 +938,24 @@ export function CategoriesPanel({ state, onState, onClose }: { state: State; onS
         </HelpTip>
       }
     >
-      {(['expense', 'income'] as const).map(kind => (
-        <CategoryKind key={kind} kind={kind} cats={state.categories} onDone={done} />
-      ))}
+      <div className="seg" role="radiogroup" aria-label="支出或收入">
+        {(['expense', 'income'] as const).map(k => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={kind === k}
+            className={kind === k ? 'on' : ''}
+            onClick={() => {
+              setKind(k);
+              setMsg(null);
+            }}
+          >
+            {k === 'expense' ? '支出' : '收入'}
+          </button>
+        ))}
+      </div>
+      <CategoryKind key={kind} kind={kind} cats={state.categories} onDone={done} />
       {msg && <p className={`message ${msg.bad ? 'bad' : 'muted'}`}>{msg.text}</p>}
     </Sheet>
   );
@@ -940,12 +965,8 @@ type CatResult = { ok: true; state: State } | { ok: false; error: string };
 
 function CategoryKind({ kind, cats, onDone }: { kind: 'income' | 'expense'; cats: Category[]; onDone(r: CatResult): Promise<boolean> }) {
   const [adding, setAdding] = useState('');
-  // Archived last, then by sort (finance.move_category swaps within those).
-  const order = (a: Category, b: Category) => Number(a.archived) - Number(b.archived) || a.sort - b.sort || a.id - b.id;
-  const mine = cats.filter(c => c.kind === kind).sort(order);
-  const tops = mine.filter(c => c.parent_id == null || !mine.some(p => p.id === c.parent_id));
-  const levels = tops.map(t => mine.filter(c => c.parent_id === t.id));
-  const rows = tops.flatMap((t, i) => [{ c: t, sibs: tops }, ...levels[i].map(k => ({ c: k, sibs: levels[i] }))]);
+  const mine = cats.filter(c => c.kind === kind);
+  const { tops, rows } = categoryTree(cats, kind);
 
   async function add() {
     const name = adding.trim();
@@ -954,7 +975,6 @@ function CategoryKind({ kind, cats, onDone }: { kind: 'income' | 'expense'; cats
 
   return (
     <section className="cat-admin" aria-label={kind === 'expense' ? '支出分類' : '收入分類'}>
-      <h3>{kind === 'expense' ? '支出' : '收入'}</h3>
       <div className="cat-admin-head" aria-hidden>
         <span>名稱</span>
         <span>放在</span>

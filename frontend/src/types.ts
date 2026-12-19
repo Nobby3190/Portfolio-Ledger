@@ -272,7 +272,6 @@ export interface Category {
   id: number;
   name: string;
   kind: 'income' | 'expense';
-  uses: number; // last 90 days (the composer's order)
   count: number; // all time
   parent_id: number | null; // 子類別: rolls up into this one
   sort: number;

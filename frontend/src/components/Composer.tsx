@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
+import { categoryTree } from '../lib/categories';
 import { categoryIcon, Icon } from '../lib/icons';
 import { Money } from '../lib/privacy';
 import type { ComposerKind, MoreKind, Preview, State, TxFields } from '../types';
@@ -47,6 +48,7 @@ interface Props {
   state: State;
   open: ComposerOpen;
   onClose(): void;
+  onManageCategories(kind: 'income' | 'expense'): void;
   onSaved(state: State, message: string, follow?: { label: string; open: ComposerOpen }): void;
 }
 
@@ -153,7 +155,7 @@ function missingFields(f: TxFields): string[] {
   return miss;
 }
 
-export function Composer({ state, open, onClose, onSaved }: Props) {
+export function Composer({ state, open, onClose, onManageCategories, onSaved }: Props) {
   const [f, setF] = useState<TxFields>(() => {
     const init = open.fields ?? blank(state, open.kind);
     // A debt opening is stored negative but typed as what is owed.
@@ -185,6 +187,20 @@ export function Composer({ state, open, onClose, onSaved }: Props) {
     setError(null);
   };
 
+  // 管理分類 can open over this form: follow a rename of the picked category (by id), or saving would
+  // create the old name again.
+  const knownCats = useRef(state.categories);
+  useEffect(() => {
+    const before = knownCats.current;
+    knownCats.current = state.categories;
+    setF(prev => {
+      const old = before.find(c => c.kind === prev.kind && c.name === prev.category);
+      if (!old) return prev;
+      const name = state.categories.find(c => c.id === old.id)?.name ?? '';
+      return name === prev.category ? prev : { ...prev, category: name };
+    });
+  }, [state.categories]);
+
   useEffect(() => {
     (open.quick ? quickField : firstField).current?.focus();
   }, [f.kind, f.more, open.quick]);
@@ -202,7 +218,7 @@ export function Composer({ state, open, onClose, onSaved }: Props) {
       if (n === seq.current) setPreview(r.ok ? r.preview : { status: 'error', message: r.error });
     }, 140);
     return () => clearTimeout(t);
-  }, [previewLine, open.editId, missingKey]);
+  }, [previewLine, open.editId, missingKey, state.categories]);
 
   function switchKind(kind: ComposerKind) {
     if (kind === f.kind) return;
@@ -252,7 +268,8 @@ export function Composer({ state, open, onClose, onSaved }: Props) {
   const currencyOf = (name: string) => accounts.find(a => a.name === name)?.currency;
   const acctCur = accounts.find(a => a.name === f.account)?.currency;
   const ccy = acctCur && acctCur !== 'TWD' ? acctCur : 'NT$';
-  const cats = state.categories.filter(c => !c.archived && c.kind === (f.kind === 'income' ? 'income' : 'expense'));
+  const catKind = f.kind === 'income' ? 'income' : 'expense';
+  const cats = categoryTree(state.categories, catKind).rows.map(r => r.c).filter(c => !c.archived);
   const shownCats = allCats ? cats : cats.slice(0, CHIPS);
   const from = accounts.find(a => a.name === f.account);
   const to = accounts.find(a => a.name === f.to_account);
@@ -418,7 +435,12 @@ export function Composer({ state, open, onClose, onSaved }: Props) {
 
         {(f.kind === 'expense' || f.kind === 'income') && (
           <div className="field">
-            <span className="field-label">分類</span>
+            <span className="field-label cat-label">
+              分類
+              <button type="button" className="quiet" onClick={() => onManageCategories(catKind)}>
+                管理
+              </button>
+            </span>
             <div className="chips">
               {shownCats.map(c => (
                 <button

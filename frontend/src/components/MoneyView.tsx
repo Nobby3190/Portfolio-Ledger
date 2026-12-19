@@ -21,7 +21,7 @@ const readCatMode = (): CatMode => {
   }
 };
 
-export function MoneyView({ state, onEdit, onPanel }: { state: State; onEdit(id: number): void; onPanel(p: 'search' | 'recurring' | 'categories'): void }) {
+export function MoneyView({ state, onEdit, onPanel, onCategories }: { state: State; onEdit(id: number): void; onPanel(p: 'search' | 'recurring'): void; onCategories(kind: 'income' | 'expense'): void }) {
   const [mode, setMode] = useState<'month' | 'year'>('month');
   const [month, setMonth] = useState<string | null>(null);
   const bar = (
@@ -56,20 +56,22 @@ export function MoneyView({ state, onEdit, onPanel }: { state: State; onEdit(id:
         />
       </div>
     );
-  return <MonthView state={state} onEdit={onEdit} onPanel={onPanel} month={month} setMonth={setMonth} bar={bar} />;
+  return <MonthView state={state} onEdit={onEdit} onPanel={onPanel} onCategories={onCategories} month={month} setMonth={setMonth} bar={bar} />;
 }
 
 function MonthView({
   state,
   onEdit,
   onPanel,
+  onCategories,
   month,
   setMonth,
   bar,
 }: {
   state: State;
   onEdit(id: number): void;
-  onPanel(p: 'search' | 'recurring' | 'categories'): void;
+  onPanel(p: 'search' | 'recurring'): void;
+  onCategories(kind: 'income' | 'expense'): void;
   month: string | null;
   setMonth(m: string | null): void;
   bar: ReactNode;
@@ -258,7 +260,7 @@ function MonthView({
       )}
 
       {cats.length > 0 && (
-        <section className="card span-7" aria-labelledby="cat-h">
+        <section className={`card span-7 ${pie ? 'cat-card' : ''}`} aria-labelledby="cat-h">
           <header className="card-head">
             <h2 id="cat-h">支出分類</h2>
             <span className="cat-head-actions">
@@ -271,7 +273,7 @@ function MonthView({
                   ))}
                 </span>
               )}
-              <button type="button" className="quiet aside" onClick={() => onPanel('categories')}>
+              <button type="button" className="quiet aside" onClick={() => onCategories('expense')}>
                 管理分類
               </button>
             </span>
@@ -388,6 +390,9 @@ function MonthView({
         <section className="card" aria-labelledby="inc-h">
           <header className="card-head">
             <h2 id="inc-h">收入</h2>
+            <button type="button" className="quiet aside" onClick={() => onCategories('income')}>
+              管理分類
+            </button>
           </header>
           <div className="table income-t">
             {m.income_categories.map(c => (
