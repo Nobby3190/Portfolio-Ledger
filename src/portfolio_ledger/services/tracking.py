@@ -240,7 +240,7 @@ def card_targets(lg: Ledger, v: dict[str, Any]) -> list[alerts.CardTarget]:
             continue
         rule, payer_name = found
         payer = next((a for a in accounts if a.name == payer_name), None)
-        pay = lg._next_pay_date(card)
+        pay = lg._next_pay_date(card).isoformat()
         bill = lg._card_due(card, pay, set())
         paid = [(t.date, t.amount) for t in txs
                 if t.recurring_id == rule.id and t.account_id == card.id and since <= t.date <= today.isoformat()]  # fmt: skip

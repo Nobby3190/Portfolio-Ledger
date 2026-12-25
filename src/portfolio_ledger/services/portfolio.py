@@ -76,7 +76,8 @@ def replay(txs: Iterable[Tx], currency_of: dict[int, str], fx: FxLookup) -> Book
         if cur != "TWD" and t.amount:
             cost = cash_cost.get(t.account_id, ZERO)
             if t.amount > 0:
-                cost += t.amount * rate
+                # What fills an overdraft is gone again; only the part above zero is held, and has a cost.
+                cost += min(t.amount, max(ZERO, before + t.amount)) * rate
             elif before > 0:
                 cost -= cost * min(Decimal(1), -t.amount / before)
             cash_cost[t.account_id] = cost

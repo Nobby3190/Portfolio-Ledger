@@ -11,7 +11,9 @@ import csv
 import logging
 import re
 import threading
+import unicodedata
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date as Date
@@ -62,6 +64,26 @@ def normalize_symbol(symbol: str) -> str:
     return symbol
 
 
+def nfkc(name: str) -> str:
+    """A name as the line parser reads it (quick.tokenize): （） → (), Ａ → A."""
+    return unicodedata.normalize("NFKC", name)
+
+
+def folded(name: str) -> str:
+    """For matching the name after an @: also ignores case."""
+    return nfkc(name).lower()
+
+
+def same_name(a: str, b: str) -> bool:
+    """@名稱 can't tell them apart, so two accounts may not have both."""
+    return folded(a) == folded(b)
+
+
+def _leg(t: Tx) -> tuple[Any, ...]:
+    """What makes a row of a 轉 or 還 the same entry (Ledger._adopt_group)."""
+    return t.account_id, t.kind, t.amount, t.category_id, t.note.strip()
+
+
 def market_of(symbol: str) -> str:
     """Market for a non-Taiwan Yahoo symbol: HK for .HK, US without a suffix, INTL otherwise."""
     if symbol.endswith(".HK"):
@@ -70,6 +92,7 @@ def market_of(symbol: str) -> str:
 COMPOSER_KINDS = ("expense", "income", "transfer", "buy", "sell", "cash_dividend")
 GUESS_DAYS = 365  # auto-category looks this far back
 LOAN_INTEREST = "貸款利息"
+AUTOPAY_NOTE = "卡費 自動扣繳"  # the rule the account form makes for a card
 BROKER_TYPES = ("broker_tw", "broker_us")
 ZERO = Decimal(0)
 MAX_GROUPS = 6
@@ -189,7 +212,7 @@ class Ledger:
         name = str(raw or "").strip()
         if not name:
             raise EntryError("帳戶要有名稱")
-        if any(ch.isspace() for ch in name) or "@" in name or "#" in name:
+        if any(ch.isspace() or ch in "@#" for ch in folded(name)):  # as the line parser will read it
             raise EntryError("帳戶名稱不能有空白、@ 或 #（一行輸入要用 @名稱 指定帳戶）")
         return name
 
@@ -214,20 +237,47 @@ class Ledger:
                 if not w.startswith("@"):
                     continue
                 name = w[1:]
-                if group and name.lower() == group[0].lower():
+                means = self._rule_means(r, name, renames, group)
+                if means is None:
+                    continue
+                if group and folded(name) == folded(group[0]):
                     new = group[1]
                 else:
                     try:
-                        acc = self._pick_account(self._any_account(), None, name)
+                        id_ = self._pick_account(self._any_account(), None, name).id
                     except EntryError:
-                        continue
-                    new = renames.get(acc.id or 0)
+                        if len(means) != 1:
+                            continue
+                        (id_,) = means  # another one reads the same: _rule_means told them apart
+                    new = renames.get(id_ or 0)
                 if new and new != name:
                     words[i], changed = f"@{new}", True
             if changed:
                 r.line = " ".join(words) + (f" #{note}" if sep else "")
                 out.append(r)
         return out
+
+    def _rule_means(self, rule: Recurring, name: str, renames: dict[int, str], group: tuple[str, str] | None = None) -> set[int | None] | None:
+        """Which of the accounts being renamed `name` stands for, when another one reads the same (Ａ / A, abc / ABC);
+        None when it is the other one, empty when nothing else reads like it. Refused when there is no telling:
+        after the rename the rule would quietly go to whichever is left."""
+        everything = repo.list_accounts(self.db, True)
+        like = [a for a in everything if folded(name) in (folded(a.name), folded(a.group_name or ""))]
+        ids = {a.id for a in like}
+        mine = {a.id for a in like if a.id in renames}
+        if not mine or mine == ids:
+            return set()
+        old = {a.id: a.name for a in like}
+        if all(renames[i or 0] == old[i] for i in mine) and (group is None or group[0] == group[1]):
+            return None  # nothing is being renamed
+        means = self._rule_accounts(rule, name)
+        if not means:  # fits several: go by the spelling
+            means = {a.id for a in like if nfkc(name) in (nfkc(a.name), nfkc(a.group_name or ""))}
+        if means and not means & mine:
+            return None
+        if means and means <= mine:
+            return means
+        raise EntryError(f"週期性收支的「{name}」分不出是哪一個帳戶（有名稱相近的），先刪掉那條規則，改完名稱再加回來")
 
     def save_group(self, data: dict[str, Any]) -> None:
         """Create or update a multi-currency account: one part per currency, named "{name}-{CUR}".
@@ -246,11 +296,15 @@ class Ledger:
         if any(not re.fullmatch(r"[A-Z]{3}", c) for c in currencies):
             raise EntryError("幣別要是三個英文字母")
         everything = repo.list_accounts(self.db, True)
-        parts = [a for a in everything if a.group_name == (old or name)]
+        # Editing: exactly that group, not one saved earlier whose name only reads the same.
+        parts = [a for a in everything if a.group_name and (a.group_name == old if old else same_name(a.group_name, name))]
         if old is None and parts:
             raise EntryError(f"已經有叫「{name}」的帳戶")
         taken = {a.name for a in everything if a not in parts} | {a.group_name for a in everything if a.group_name and a not in parts}
-        if name in taken or any(f"{name}-{c}" in taken for c in currencies):
+        # Two that already read the same can still be edited, as long as nothing new is named.
+        named = [] if old == name else [name, *(f"{name}-{c}" for c in currencies)]
+        named += [f"{name}-{c}" for c in currencies if c not in {a.currency for a in parts}]
+        if {folded(n) for n in named} & {folded(n) for n in taken}:
             raise EntryError(f"已經有叫「{name}」的帳戶")
         by_cur = {a.currency: a for a in parts}
         with self.db.write():  # all or nothing
@@ -259,6 +313,10 @@ class Ledger:
     def _write_group(
         self, name: str, old: str | None, type_: str, color: str | None, currencies: list[str], parts: list[Account], by_cur: dict[str, Account]
     ) -> None:
+        leaving = [a for a in parts if a.currency not in currencies]
+        self._refuse_if_in_rules([a for a in leaving if not repo.account_tx_count(self.db, a.id or 0)])
+        self._refuse_if_in_rules(leaving, by_name=old or name)  # archived too: @群組 would go on to mean another currency
+        self._refuse_if_mistaken(leaving)
         rules = self._renamed_rules({a.id or 0: f"{name}-{a.currency}" for a in parts}, (old, name) if old else None)
         for a in parts:  # rename / restore / retire existing parts
             a.name, a.group_name, a.type, a.color = f"{name}-{a.currency}", name, type_, color
@@ -281,6 +339,8 @@ class Ledger:
         parts = [a for a in repo.list_accounts(self.db, True) if a.group_name == name]
         if any(repo.account_tx_count(self.db, a.id or 0) for a in parts):
             raise EntryError("帳戶裡還有交易，不能刪除（可以把幣別取消勾選來封存）")
+        self._refuse_if_in_rules(parts, name)
+        self._refuse_if_mistaken(parts)
         for a in parts:
             repo.delete_account(self.db, a.id or 0)
 
@@ -300,8 +360,8 @@ class Ledger:
             if old.currency != currency and repo.account_tx_count(self.db, old.id or 0):
                 raise EntryError("帳戶已經有交易，不能改幣別")
         everything = repo.list_accounts(self.db, True)
-        clash = [a for a in everything if a.name == name and a.id != acc_id] or [a for a in everything if a.group_name == name]
-        if clash:
+        clash = [a for a in everything if (same_name(a.name, name) and a.id != acc_id) or same_name(a.group_name or "", name)]
+        if clash and not (acc_id is not None and old is not None and old.name == name):  # its own name may stay
             raise EntryError(f"已經有叫「{name}」的帳戶")
         acc = Account(
             id=int(acc_id) if acc_id is not None else None,
@@ -342,6 +402,10 @@ class Ledger:
         with self.db.write():  # all or nothing: a refused autopay must not leave the account half saved
             if acc_id is not None and old is not None and old.type == "credit" and (type_ != "credit" or acc.archived):
                 self._drop_autopay(old)  # no longer a card in use: its autopay would fail every month
+            if acc_id is not None and old is not None and acc.archived and not old.archived:
+                if old.group_name:
+                    self._refuse_if_in_rules([old], by_name=old.group_name)  # @群組 would go on to mean another currency
+                self._refuse_if_mistaken([old])
             rules = self._renamed_rules({acc.id: name}) if acc.id is not None else []
             saved = repo.save_account(self.db, acc)
             for r in rules:  # rules naming the old @帳戶 keep working
@@ -384,7 +448,27 @@ class Ledger:
         if found := self._autopay_rule(card):
             repo.delete_recurring(self.db, found[0].id or 0)
 
-    def _next_pay_date(self, card: Account) -> str:
+    @staticmethod
+    def _move_rule(rule: Recurring, first: Date, day: int) -> None:
+        start, last = recurring.anchored(first, day)
+        rule.start_date = start.isoformat()
+        rule.last_date = max(filter(None, (rule.last_date, last)), default=None)
+
+    def fix_autopay_days(self) -> None:
+        """Autopay rules saved before 2026-12-25 in a month too short for the 扣款日 started on that month's last
+        day and stayed on it (30 → 28 every month): back to the card's own day."""
+        for card in repo.list_accounts(self.db):
+            if card.type != "credit" or not card.pay_day or not (found := self._autopay_rule(card)):
+                continue
+            rule = found[0]
+            if rule.line.partition("#")[2].strip() != AUTOPAY_NOTE or rule.end_date:
+                continue  # made or changed by hand: its day was chosen
+            start = Date.fromisoformat(rule.start_date)
+            if rule.freq == "monthly" and start.day < card.pay_day and start.day == calendar.monthrange(start.year, start.month)[1]:
+                self._move_rule(rule, start, card.pay_day)
+                repo.save_recurring(self.db, rule)
+
+    def _next_pay_date(self, card: Account) -> Date:
         """The first 扣款日 after today: the bill already due today or earlier is not the rule's to pay."""
         assert card.pay_day is not None
         today = self.today()
@@ -392,7 +476,7 @@ class Ledger:
         while True:
             d = Date(y, m, min(card.pay_day, calendar.monthrange(y, m)[1]))
             if d > today:
-                return d.isoformat()
+                return d
             y, m = (y, m + 1) if m < 12 else (y + 1, 1)
 
     def _save_autopay(self, card: Account, payer: str) -> None:
@@ -401,9 +485,10 @@ class Ledger:
             self._drop_autopay(card)
             return
         found = self._autopay_rule(card)
-        line = recurring._plain_line(self, format_command("repay", account=card.name, to_account=payer, note="卡費 自動扣繳"))
+        line = recurring._plain_line(self, format_command("repay", account=card.name, to_account=payer, note=AUTOPAY_NOTE))
         if found is None:
-            repo.save_recurring(self.db, Recurring(None, line, "monthly", self._next_pay_date(card)))
+            start, last = recurring.anchored(self._next_pay_date(card), card.pay_day or 1)
+            repo.save_recurring(self.db, Recurring(None, line, "monthly", start.isoformat(), last_date=last))
             return
         rule = found[0]
         moved = Date.fromisoformat(rule.start_date).day != card.pay_day
@@ -411,9 +496,9 @@ class Ledger:
             return
         _, sep, note = rule.line.partition("#")
         rule.line = recurring._plain_line(self, format_command("repay", account=card.name, to_account=payer,
-                                                              note=note.strip() if sep else "卡費 自動扣繳"))  # fmt: skip
+                                                              note=note.strip() if sep else AUTOPAY_NOTE))  # fmt: skip
         if moved:
-            rule.start_date = self._next_pay_date(card)
+            self._move_rule(rule, self._next_pay_date(card), card.pay_day or 1)
         rule.error = None
         repo.save_recurring(self.db, rule)
 
@@ -421,9 +506,54 @@ class Ledger:
         if repo.account_tx_count(self.db, account_id):
             raise EntryError("帳戶裡還有交易，不能刪除（可以封存）")
         acc = repo.get_account(self.db, account_id)
-        if acc is not None and acc.type == "credit":
-            self._drop_autopay(acc)
-        repo.delete_account(self.db, account_id)
+        if acc is None:
+            return
+        with self.db.write():  # a refusal keeps the autopay too
+            if acc.type == "credit":
+                self._drop_autopay(acc)
+            self._refuse_if_in_rules([acc])
+            self._refuse_if_mistaken([acc])
+            repo.delete_account(self.db, account_id)
+
+    def _refuse_if_in_rules(self, accounts: list[Account], group: str | None = None, by_name: str | None = None) -> None:
+        """Accounts (or a whole multi-currency group) about to go: a rule naming one would go on to match another
+        account with a similar name, or the group's other currency. by_name: only rules that write exactly that name."""
+        ids = {a.id for a in accounts}
+        groups = {folded(a.group_name) for a in accounts if a.group_name and not a.archived}
+        for r in repo.list_recurring(self.db):
+            for name in (w[1:] for w in r.line.partition("#")[0].split() if w.startswith("@")):
+                if by_name is not None and folded(name) != folded(by_name):
+                    continue
+                means = self._rule_accounts(r, name)
+                # A group name that fits several currencies would settle on the one left behind.
+                if (group is not None and folded(name) == folded(group)) or ids & means or (not means and folded(name) in groups):
+                    raise EntryError(f"週期性收支還用到「{name}」，先改掉或刪掉那條規則（單一帳戶也可以改用封存）")
+
+    def _refuse_if_mistaken(self, accounts: list[Account]) -> None:
+        """Accounts about to go or be archived, while one that reads the same (saved before such names were refused)
+        stays in use: a rule meant for them would go on to post there."""
+        leaving = {a.id or 0: "" for a in accounts if not a.archived}
+        names = {folded(n) for a in accounts for n in (a.name, a.group_name) if n and not a.archived}
+        staying = {folded(n) for a in repo.list_accounts(self.db) if a.id not in leaving for n in (a.name, a.group_name) if n}
+        for r in repo.list_recurring(self.db):
+            for name in (w[1:] for w in r.line.partition("#")[0].split() if w.startswith("@")):
+                if folded(name) in names & staying and self._rule_means(r, name, leaving):
+                    raise EntryError(f"週期性收支還用到「{name}」，先改掉或刪掉那條規則")
+
+    def _rule_accounts(self, rule: Recurring, name: str) -> set[int | None]:
+        """What `name` in the rule means: when it is posted (archived accounts don't count), and with them."""
+        try:
+            symbol = parse(rule.line, self.today()).symbol
+        except ParseError:
+            symbol = None
+        sec = repo.get_security(self.db, normalize_symbol(symbol)) if symbol else None
+        out: set[int | None] = set()
+        for cmd in (Command("expense"), self._any_account()):
+            try:
+                out.add(self._pick_account(cmd, sec, name).id)
+            except EntryError:
+                pass
+        return out
 
     # ── securities ──────────────────────────────────────────────────────
 
@@ -478,11 +608,11 @@ class Ledger:
             raise EntryError("還沒有帳戶，先到「帳戶」新增一個")
         name = name if name is not None else cmd.account
         if name:
-            q = name.lower()
+            q = folded(name)
             usable = [a for a in everything if not a.archived or a.id in cmd.keep]
-            exact = [a for a in usable if a.name.lower() == q]
-            group = [a for a in usable if (a.group_name or "").lower() == q]
-            if not exact and not group and any(q in (a.name.lower(), (a.group_name or "").lower()) for a in everything):
+            exact = [a for a in usable if folded(a.name) == q]
+            group = [a for a in usable if folded(a.group_name or "") == q]
+            if not exact and not group and any(q in (folded(a.name), folded(a.group_name or "")) for a in everything):
                 # Not a partial match then: @台新 must not end up in 台新信用卡 once 台新 is archived.
                 raise EntryError(f"帳戶「{name}」已封存，要用的話先到「帳戶」取消封存")
             if not exact and group:
@@ -492,7 +622,7 @@ class Ledger:
                     curs = "、".join(a.currency for a in group)
                     raise EntryError(f"「{group[0].group_name}」有 {curs} 多種幣別，請寫成 @{group[0].group_name}-{group[0].currency}")
                 exact = fit[:1]
-            found = exact or [a for a in accounts if q in a.name.lower()]
+            found = exact or [a for a in accounts if q in folded(a.name)]
             if not found:
                 raise EntryError(f"找不到帳戶「{name}」")
             if len(found) > 1:
@@ -1219,7 +1349,10 @@ class Ledger:
         """週期性: when the entry a rule is about to post was already recorded by hand (same account, kind,
         amount, category, note and date, not tied to a rule), tie that one to the rule instead."""
         with self._lock:
-            draft = self.build(parse(text, self.today()))
+            cmd = parse(text, self.today())
+            if cmd.action in ("transfer", "repay"):
+                return self._adopt_group(cmd, recurring_id)
+            draft = self.build(cmd)
             if len(draft.txs) != 1:
                 return False
             t = draft.tx
@@ -1231,6 +1364,23 @@ class Ledger:
                     repo.mark_recurring(self.db, x.id, recurring_id)
                     return True
             return False
+
+    def _adopt_group(self, cmd: Command, recurring_id: int) -> bool:
+        """The same for 轉 and 還: all rows of the group must match. Built as if replacing that group, since
+        a loan's interest and a card's bill depend on what is already paid."""
+        groups: dict[str, list[Tx]] = {}
+        for x in repo.list_txs(self.db):
+            if x.transfer_group and x.recurring_id is None and x.date == cmd.date:
+                groups.setdefault(x.transfer_group, []).append(x)
+        for rows in groups.values():
+            try:
+                draft = self.build(cmd, rows[0].id)
+            except EntryError:
+                continue
+            if draft.new_category is None and Counter(map(_leg, rows)) == Counter(map(_leg, draft.txs)):
+                repo.mark_recurring(self.db, rows[0].id or 0, recurring_id)
+                return True
+        return False
 
     def commit(self, text: str, edit_id: int | None = None, recurring_id: int | None = None) -> int:
         with self._lock:

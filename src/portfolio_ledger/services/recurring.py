@@ -68,41 +68,68 @@ def dated(line: str, day: str) -> str:
     return f"{body.strip()} {day}" + (f" #{note}" if sep else "")
 
 
+def anchored(first: Date, day: int) -> tuple[Date, str | None]:
+    """(start_date, last_date) of a monthly rule on the `day`-th whose first occurrence is `first`. When that month
+    is too short for the day, the start is an earlier month that has it (nth() counts from the start's own day)
+    and last_date keeps that month from being posted."""
+    if first.day == day:
+        return first, None
+    y, m = first.year, first.month
+    while calendar.monthrange(y, m)[1] < day:
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    return Date(y, m, day), (first - timedelta(days=1)).isoformat()
+
+
+def _pays_a_bill(rule: Recurring, today: Date) -> bool:
+    """還 without an amount: what it posts depends on everything recorded before it."""
+    try:
+        cmd = parse(rule.line, today)
+    except ParseError:
+        return False
+    return cmd.action == "repay" and cmd.amount is None
+
+
 def run_due(lg: Ledger) -> int:
-    """Post everything due up to today; a failing rule stops at that date and keeps the error. Returns how many."""
+    """Post everything due up to today; a failing rule stops at that date and keeps the error. Returns how many.
+
+    All rules together, in date order (bills last on their day): a card's bill must see the charges other rules
+    post before it."""
     from .ledger import EntryError, NothingDue, QuoteNotYet
 
     today = lg.today()
     posted = 0
     with lg._lock:
-        for rule in repo.list_recurring(lg.db):
-            if not rule.active:
+        lg.fix_autopay_days()
+        due = []
+        for order, rule in enumerate(r for r in repo.list_recurring(lg.db) if r.active):
+            last = _pays_a_bill(rule, today)
+            due += [(day, last, order, rule) for day in due_dates(rule, today)]
+        stopped: set[int] = set()
+        for day, _, order, rule in sorted(due, key=lambda x: x[:3]):
+            if order in stopped:
                 continue
-            changed = False
             start = Date.fromisoformat(rule.start_date)
-            for day in due_dates(rule, today):
-                k = next(k for k in range(100000) if nth(start, rule.freq, k).isoformat() >= day)
-                until = nth(start, rule.freq, k + 1).isoformat()
-                if repo.has_recurring_tx(lg.db, rule.id or 0, day, until):
-                    pass  # already posted (the app stopped before saving last_date)
-                else:
-                    try:
-                        if not lg.adopt(dated(rule.line, day), rule.id or 0):
-                            lg.commit(dated(rule.line, day), recurring_id=rule.id)
-                            posted += 1
-                    except QuoteNotYet:
-                        break  # 定額 before the close: try again after the next quote refresh
-                    except NothingDue:
-                        pass  # 還 @卡: this bill is already paid
-                    except EntryError as e:
-                        log.warning("recurring %s on %s: %s", rule.id, day, e)
-                        rule.error = f"{day}：{e}"
-                        changed = True
-                        break
-                rule.last_date, rule.error, changed = day, None, True
-                repo.save_recurring(lg.db, rule)  # after each posting, so a crash never posts twice
-            if changed:
-                repo.save_recurring(lg.db, rule)
+            k = next(k for k in range(100000) if nth(start, rule.freq, k).isoformat() >= day)
+            until = nth(start, rule.freq, k + 1).isoformat()
+            # Already there: posted, but the app stopped before saving last_date.
+            if not repo.has_recurring_tx(lg.db, rule.id or 0, day, until):
+                try:
+                    if not lg.adopt(dated(rule.line, day), rule.id or 0):
+                        lg.commit(dated(rule.line, day), recurring_id=rule.id)
+                        posted += 1
+                except QuoteNotYet:
+                    stopped.add(order)  # 定額 before the close: try again after the next quote refresh
+                    continue
+                except NothingDue:
+                    pass  # 還 @卡: this bill is already paid
+                except EntryError as e:
+                    log.warning("recurring %s on %s: %s", rule.id, day, e)
+                    rule.error = f"{day}：{e}"
+                    repo.save_recurring(lg.db, rule)
+                    stopped.add(order)
+                    continue
+            rule.last_date, rule.error = day, None
+            repo.save_recurring(lg.db, rule)  # after each posting, so a crash never posts twice
     return posted
 
 
