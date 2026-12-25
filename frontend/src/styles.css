@@ -5,8 +5,9 @@
 
 :root {
   --content-max: 1600px; /* topbar, view head and page all stop here; was 1180 until 2026-10-26 */
-  --logo-a: #2d3182; /* BrandMark gradient (2026-10-23) */
-  --logo-b: #5b3fb0;
+  --logo-a: #14337a; /* BrandMark: the L, the bars, their overlap (2026-12-25) */
+  --logo-b: #4a7dff;
+  --logo-c: #2c58cf;
   --page: #fbf4e9;
   --card: #fffdf8;
   --card-2: #f6ecdd; /* hover, inputs, chips */
@@ -80,8 +81,9 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --logo-a: #8f9cff;
-    --logo-b: #b79cf0;
+    --logo-a: #f0f5ff;
+    --logo-b: #4f84ff;
+    --logo-c: #94b3ff;
     --c-line: #7ab8cc;
     --c-prev: #3a404b;
     --c-tab: #5c7cfa;

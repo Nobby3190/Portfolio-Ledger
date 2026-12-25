@@ -18,3 +18,4 @@ scripts/gen_brands.py
 scripts/make_icon.sh
 packaging/make_icon.py
 packaging/icon.png
+packaging/icon-small.png

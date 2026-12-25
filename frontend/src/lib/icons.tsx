@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from 'react';
+import { type ReactNode } from 'react';
 import { BRANDS, type BrandSlug, brandOf } from './brands';
 
 /** Hand-drawn icons for account types and income/expense categories (DESIGN.md 2「圖示」).
@@ -114,23 +114,15 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   );
 }
 
-/** The app's mark (the Dock icon, packaging/make_icon.py, draws it on a tile): three ledger lines and a
- *  tick, no tile around it here (2026-10-23), in an indigo-to-violet gradient that follows the theme. */
+/** The app's mark (the Dock icon, packaging/make_icon.py, draws it on a navy tile): a thick L that is also
+ *  a chart's two axes, with two rising bars on its foot and a third blue where they overlap (2026-12-25).
+ *  No tile around it here; the three blues follow the theme. */
 export function BrandMark() {
-  const id = useId();
   return (
-    <svg className="brand-mark" viewBox="5 5 16 16" aria-hidden>
-      <defs>
-        {/* user space: on a horizontal line a bounding-box gradient has no height and draws nothing */}
-        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="5" y1="5" x2="21" y2="21">
-          <stop offset="0" style={{ stopColor: 'var(--logo-a)' }} />
-          <stop offset="1" style={{ stopColor: 'var(--logo-b)' }} />
-        </linearGradient>
-      </defs>
-      <g fill="none" stroke={`url(#${id})`} strokeWidth="2.6">
-        <path d="M6 7h14M6 19h14" />
-        <path d="M6 13h9M18 10v6" opacity="0.6" />
-      </g>
+    <svg className="brand-mark" viewBox="0 0 16 16" aria-hidden>
+      <path fill="var(--logo-a)" d="M1.2 0H5V11H16V16H4A4 4 0 0 1 0 12V1.2A1.2 1.2 0 0 1 1.2 0Z" />
+      <path fill="var(--logo-b)" d="M6.5 11V9.2A1.2 1.2 0 0 1 7.7 8H10.5V11ZM12 11V5.7A1.2 1.2 0 0 1 13.2 4.5H16V11Z" />
+      <path fill="var(--logo-c)" d="M6.5 11H10.5V16A4 4 0 0 1 6.5 12ZM12 11H16V16A4 4 0 0 1 12 12Z" />
     </svg>
   );
 }
