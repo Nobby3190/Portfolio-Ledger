@@ -10,7 +10,7 @@ import { DividendsCard, DividendsTile } from './components/Dividends';
 import { Holdings } from './components/Holdings';
 import { LoansCard } from './components/Loans';
 import { MoneyView } from './components/MoneyView';
-import { AccountsPanel, CategoriesPanel, SettingsPanel } from './components/Panels';
+import { AccountsPanel, CategoriesPanel, heldByUnsaved, SettingsPanel } from './components/Panels';
 import { PlanView } from './components/PlanView';
 import { AllocationCard, NetWorthCard } from './components/Summary';
 import { WatchlistCard } from './components/Watchlist';
@@ -20,6 +20,9 @@ import { StickyTotal } from './components/StickyTotal';
 import { FreshContext } from './lib/motion';
 import { Money, PrivacyContext } from './lib/privacy';
 import type { State } from './types';
+
+// How long a message stays: an error long enough to read, one with a button long enough to reach it.
+const stayMs = (t: { ok: boolean; action?: unknown }) => (!t.ok ? 8000 : t.action ? 6600 : 4000);
 
 const RAIL_TYPES = ['broker_tw', 'broker_us', 'bank', 'deposit'];
 type Panel = 'accounts' | 'settings' | 'search' | 'recurring' | 'categories' | null;
@@ -91,7 +94,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.action ? 6600 : 2600); // time to reach its button
+    const t = setTimeout(() => setToast(null), stayMs(toast));
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -192,6 +195,7 @@ export default function App() {
       if (k === 'k') {
         // ⌘N never reaches the page inside the native window, so ⌘K opens the composer.
         e.preventDefault();
+        if (panel && heldByUnsaved()) return;
         setPanel(null);
         setComposer(c => c ?? { editId: null });
       } else if (k === 'h' && e.shiftKey) {
@@ -199,12 +203,15 @@ export default function App() {
         void togglePrivacy();
       } else if (k === '1' || k === '2' || k === '3') {
         e.preventDefault();
+        if (heldByUnsaved()) return; // 投資筆記 lives in the view it was opened from
         setView(VIEWS[Number(k) - 1][0]);
       } else if (k === ',') {
         e.preventDefault();
+        if (panel && heldByUnsaved()) return;
         setPanel('settings');
       } else if (k === 'f') {
         e.preventDefault();
+        if (heldByUnsaved()) return;
         setComposer(null);
         setPanel('search');
       } else if (k === 'r') {
@@ -214,7 +221,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [togglePrivacy, refresh, setView]);
+  }, [togglePrivacy, refresh, setView, panel]);
 
   if (!state) {
     return (
@@ -391,7 +398,7 @@ export default function App() {
         {panel === 'categories' && <CategoriesPanel state={state} initial={catKind} onState={setState} onClose={() => setPanel(null)} />}
         {panel === 'recurring' && <RecurringPanel state={state} onState={setState} onToast={say} onClose={() => setPanel(null)} />}
         {toast && (
-          <div key={toast.n} className={`toast ${toast.ok ? 'ok' : ''} ${toast.action ? 'has-action' : ''}`} role="status">
+          <div key={toast.n} className={`toast ${toast.ok ? 'ok' : ''}`} role={toast.ok ? 'status' : 'alert'} style={{ '--stay': `${stayMs(toast)}ms` } as React.CSSProperties}>
             {toast.ok && <Icon name="check" size={16} />}
             {toast.text}
             {toast.action && (
@@ -431,7 +438,7 @@ function FirstSteps({ onAdd }: { onAdd(): void }) {
       <ol>
         <li>在「其他 → 存入現金」記下每個帳戶現在有多少錢（勾選「期初」，之後補登以前的收支不會重複計算）</li>
         <li>用「買進 → 補登」補上手上的持股，日期選當初買進那天（不會再扣現金）</li>
-        <li>之後每筆花費、收入、交易都按右上角「＋ 記一筆」</li>
+        <li>之後每筆花費、收入、交易都按「＋ 記一筆」（⌘K）</li>
       </ol>
     </section>
   );

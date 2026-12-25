@@ -1533,6 +1533,13 @@ button.trow:hover {
   color: var(--red);
 }
 
+/* 「確定刪除？」: waiting for the second press */
+.quiet.danger.armed {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+  font-weight: 600;
+}
+
 .toggle {
   margin: 8px 0 0;
 }
@@ -1642,6 +1649,28 @@ button.trow:hover {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 8px;
+}
+
+/* 「還沒儲存」: under the title, so it stays in sight wherever the form is scrolled */
+.sheet > header {
+  flex-wrap: wrap;
+}
+
+.unsaved {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--card-2);
+  font-size: 14px;
+}
+
+.unsaved > span {
+  flex: 1 1 200px;
 }
 
 .sheet h2 {
@@ -2229,7 +2258,7 @@ button.trow:hover {
   gap: 8px;
   animation:
     toast-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both,
-    toast-out 0.3s ease-in 2.3s forwards;
+    toast-out 0.3s ease-in calc(var(--stay) - 0.3s) forwards; /* --stay: App.tsx stayMs */
   position: fixed;
   left: 50%;
   bottom: 28px;
@@ -2243,13 +2272,6 @@ button.trow:hover {
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
 }
 
-/* A toast with a follow-up button stays long enough to reach it */
-.toast.has-action {
-  animation:
-    toast-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both,
-    toast-out 0.3s ease-in 6.3s forwards;
-}
-
 .toast-action {
   margin-left: 6px;
   padding: 3px 10px;
@@ -2260,6 +2282,10 @@ button.trow:hover {
   font: inherit;
   font-size: 13px;
   cursor: pointer;
+}
+
+.toast-action[inert] {
+  opacity: 0.5;
 }
 
 .toast-action:hover {

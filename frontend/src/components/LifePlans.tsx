@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react';
 import { api } from '../api';
 import { Money } from '../lib/privacy';
 import type { LifePlan, LifePlanInput, Plan, PlanScope, State } from '../types';
+import { ConfirmButton } from './ConfirmButton';
 import { HelpTip } from './Panels';
 
 type Take = (r: { ok: true; plan: Plan } | { ok: false; error: string }) => void;
@@ -284,9 +285,7 @@ function LifePlanForm(props: {
           取消
         </button>
         {props.onDelete && (
-          <button type="button" className="quiet danger" onClick={props.onDelete}>
-            刪除
-          </button>
+          <ConfirmButton onConfirm={props.onDelete}>刪除</ConfirmButton>
         )}
       </div>
     </form>

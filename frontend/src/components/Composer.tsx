@@ -4,7 +4,9 @@ import { categoryTree } from '../lib/categories';
 import { categoryIcon, Icon } from '../lib/icons';
 import { Money } from '../lib/privacy';
 import type { ComposerKind, MoreKind, Preview, State, TxFields } from '../types';
-import { HelpTip, Sheet } from './Panels';
+import { composerChanged } from '../lib/unsaved';
+import { ConfirmButton } from './ConfirmButton';
+import { HelpTip, Sheet, Unsaved } from './Panels';
 
 // The composer builds the same one-line command the parser understands (services/quick.py), so
 // preview, fees, validation and editing all go through the tested Python path.
@@ -156,6 +158,7 @@ function missingFields(f: TxFields): string[] {
 }
 
 export function Composer({ state, open, onClose, onManageCategories, onSaved }: Props) {
+  const editing = open.editId != null;
   const [f, setF] = useState<TxFields>(() => {
     const init = open.fields ?? blank(state, open.kind);
     // A debt opening is stored negative but typed as what is owed.
@@ -163,20 +166,26 @@ export function Composer({ state, open, onClose, onManageCategories, onSaved }: 
     return debt ? { ...init, amount: init.amount.replace(/^-/, '') } : init;
   });
   const [quick, setQuick] = useState(open.quick && open.fields?.line ? open.fields.line : '');
+  const [initialQuick] = useState(quick);
   const [preview, setPreview] = useState<Preview>({ status: 'empty' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [allCats, setAllCats] = useState(false);
   const [newCat, setNewCat] = useState(false);
   const [repeat, setRepeat] = useState(!!open.fields?.dca && open.editId == null);
+  // What the form would hold with no input from the user, for the 還沒儲存 check: it opens with this, and whatever the
+  // form fills in by itself (another kind's default account, 定期定額's 每月重複, a close) goes here too.
+  const [untouched, setUntouched] = useState({ fields: f, repeat });
+  const auto = (patch: Partial<TxFields>, rep = untouched.repeat) =>
+    !editing && setUntouched(prev => ({ fields: { ...prev.fields, ...patch }, repeat: rep }));
   const firstField = useRef<HTMLInputElement>(null);
   const quickField = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
-  const editing = open.editId != null;
 
   // 期初: on by default for an account that has nothing recorded yet (its first balance).
   const openingAcct = state.accounts.find(a => a.name === f.account);
-  const opening = f.opening ?? openingAcct?.cash_sign === 0;
+  const autoOpening = openingAcct?.cash_sign === 0;
+  const opening = f.opening ?? autoOpening;
   const owed = opening && f.kind === 'more' && f.more === 'deposit' && DEBT.includes(openingAcct?.type ?? '');
   const line = quick.trim() ? quick : toLine({ ...f, opening, amount: owed && clean(f.amount) ? `-${clean(f.amount).replace(/^-/, '')}` : f.amount }, state.today);
   // A 定期定額 rule may start on a later deduction day; preview what it buys as of today.
@@ -223,6 +232,8 @@ export function Composer({ state, open, onClose, onManageCategories, onSaved }: 
   function switchKind(kind: ComposerKind) {
     if (kind === f.kind) return;
     setF(prev => ({ ...blank(state, kind), date: prev.date, note: prev.note, amount: prev.amount }));
+    const { date, note, amount } = untouched.fields;
+    auto({ ...blank(state, kind), date, note, amount }, false);
     setRepeat(false); // 定期定額 ticks 每月重複; another kind of entry must not inherit it
     setNewCat(false);
     setError(null);
@@ -295,6 +306,7 @@ export function Composer({ state, open, onClose, onManageCategories, onSaved }: 
           void submit();
         }}
       >
+        <Unsaved when={quick.trim() !== initialQuick.trim() || composerChanged({ fields: f, repeat }, untouched, autoOpening)} />
         <div className="seg" role="tablist" aria-label="類型">
           {KINDS.map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={f.kind === k} className={f.kind === k ? 'on' : ''} onClick={() => switchKind(k)}>
@@ -312,7 +324,11 @@ export function Composer({ state, open, onClose, onManageCategories, onSaved }: 
                 role="radio"
                 aria-checked={f.more === k}
                 className={`chip ${f.more === k ? 'on' : ''}`}
-                onClick={() => set({ more: k, account: defaultAccount(state, 'more', k), to_account: k === 'repay' ? defaultAccount(state, 'expense', k) : '', ...(k === 'repay' ? { amount: '' } : {}) })}
+                onClick={() => {
+                  const filled = { more: k, account: defaultAccount(state, 'more', k), to_account: k === 'repay' ? defaultAccount(state, 'expense', k) : '' };
+                  auto(filled);
+                  set({ ...filled, ...(k === 'repay' ? { amount: '' } : {}) });
+                }}
               >
                 {label}
               </button>
@@ -332,6 +348,7 @@ export function Composer({ state, open, onClose, onManageCategories, onSaved }: 
                 onClick={() => {
                   if (k === buyMode(f)) return;
                   set({ dca: k === 'dca', backfill: k === 'backfill', price: k === 'backfill' ? '' : f.price, total: '', fee: '', fx: '' });
+                  auto({ dca: k === 'dca', backfill: k === 'backfill' }, k === 'dca');
                   setRepeat(k === 'dca');
                 }}
               >
@@ -350,7 +367,9 @@ export function Composer({ state, open, onClose, onManageCategories, onSaved }: 
             onResolve={close => {
               // An exact code match: offer the latest close as the price (only if none typed yet).
               // (Not when backfilling: today's price would be wrong for an old purchase.)
-              if (close && (f.kind === 'buy' || f.kind === 'sell')) setF(prev => (prev.price || prev.backfill ? prev : { ...prev, price: clean(close) }));
+              if (!close || (f.kind !== 'buy' && f.kind !== 'sell') || f.price || f.backfill) return;
+              setF(prev => (prev.price || prev.backfill ? prev : { ...prev, price: clean(close) }));
+              auto({ price: clean(close) });
             }}
           />
         )}
@@ -580,9 +599,7 @@ export function Composer({ state, open, onClose, onManageCategories, onSaved }: 
             />
           </label>
           {editing && (
-            <button type="button" className="quiet danger" onClick={remove}>
-              刪除
-            </button>
+            <ConfirmButton onConfirm={remove}>刪除</ConfirmButton>
           )}
           <button type="button" className="quiet" onClick={onClose}>
             取消

@@ -4,7 +4,9 @@ import { IconBadge, toneOf, txIcon } from '../lib/icons';
 import { Money } from '../lib/privacy';
 import type { Preview, RecurringFreq, RecurringInput, RecurringRule, State, TxRow } from '../types';
 import { TxList } from './Activity';
-import { Sheet } from './Panels';
+import { fieldsChanged } from '../lib/unsaved';
+import { ConfirmButton } from './ConfirmButton';
+import { Sheet, Unsaved } from './Panels';
 
 // ── 搜尋與篩選 ─────────────────────────────────────────────────────────
 
@@ -231,6 +233,7 @@ export function RecurringPanel({ state, onState, onClose, onToast }: { state: St
     back();
     setRules(r.rules);
     onState(r.state);
+    onToast('已刪除規則');
   }
 
   // Editing replaces the list, so the form is never far down the sheet.
@@ -369,6 +372,7 @@ function RecurringForm(props: {
         props.onSave(r);
       }}
     >
+      <Unsaved when={fieldsChanged(r, props.initial)} />
       <label>
         一行內容
         <input value={r.line} autoFocus spellCheck={false} placeholder="支出 15000 居住 @台新 # 房租" onChange={e => set({ line: e.target.value })} />
@@ -433,9 +437,7 @@ function RecurringForm(props: {
           取消
         </button>
         {props.onDelete && (
-          <button type="button" className="quiet danger" onClick={props.onDelete}>
-            刪除規則
-          </button>
+          <ConfirmButton onConfirm={props.onDelete}>刪除規則</ConfirmButton>
         )}
       </div>
       {props.onDelete && <small className="muted">刪除規則不會刪掉已經記入的紀錄。</small>}

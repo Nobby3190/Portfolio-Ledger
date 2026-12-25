@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api';
 import type { Note, NoteInput } from '../types';
-import { Sheet } from './Panels';
+import { fieldsChanged } from '../lib/unsaved';
+import { Sheet, Unsaved } from './Panels';
 
 const slash = (d: string) => d.replace(/-/g, '/');
 
@@ -114,7 +116,8 @@ function NoteSheet(props: { name: string; initial: NoteInput; onClose(): void; o
   const [saving, setSaving] = useState(false);
   const set = (k: keyof NoteInput) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setN({ ...n, [k]: e.target.value });
 
-  return (
+  // At the page level: the shell this row sits in is inert while a sheet is open.
+  return createPortal(
     <Sheet title={`投資筆記　${props.name}`} onClose={props.onClose}>
       <form
         className="form"
@@ -127,6 +130,7 @@ function NoteSheet(props: { name: string; initial: NoteInput; onClose(): void; o
           else setError(r.error);
         }}
       >
+        <Unsaved when={fieldsChanged(n, props.initial)} />
         <label>
           買入理由
           <textarea rows={4} value={n.thesis} autoFocus onChange={set('thesis')} placeholder="為什麼買（或為什麼想買），200 字內" />
@@ -167,6 +171,7 @@ function NoteSheet(props: { name: string; initial: NoteInput; onClose(): void; o
           </button>
         </div>
       </form>
-    </Sheet>
+    </Sheet>,
+    document.body,
   );
 }

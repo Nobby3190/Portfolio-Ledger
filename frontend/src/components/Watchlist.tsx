@@ -113,7 +113,9 @@ export function WatchlistCard({ state }: { state: State }) {
                         className="quiet danger"
                         onClick={async () => {
                           const r = await api.removeWatch(w.symbol);
-                          if (r.ok) setRows(r.watchlist);
+                          if (!r.ok) return setError(r.error);
+                          setRows(r.watchlist);
+                          setError(null);
                         }}
                       >
                         從自選股移除

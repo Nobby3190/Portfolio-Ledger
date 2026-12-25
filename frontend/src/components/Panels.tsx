@@ -1,13 +1,53 @@
-import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, type RefObject, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { accountIcon, autoTone, CATEGORY_COLORS, categoryIcon, Icon, IconBadge, type IconName } from '../lib/icons';
 import { categoryTree } from '../lib/categories';
 import { accountColor, INSTITUTIONS, type Institution, type InstitutionKind, institutionOf, SWATCHES } from '../lib/institutions';
 import { useReducedMotion } from '../lib/motion';
 import { Money } from '../lib/privacy';
+import { fieldsChanged } from '../lib/unsaved';
 import type { AccountGroup, AccountInput, AccountRow, Category, GroupInput, Settings, State } from '../types';
 
-const openSheets: HTMLElement[] = [];
+// Open sheets, bottom to top. They can stack (管理分類 over 記一筆): only the top one takes input.
+interface OpenSheet {
+  scrim: HTMLElement;
+  unsaved: boolean;
+  ask(): void; // show 「還沒儲存」
+}
+const openSheets: OpenSheet[] = [];
+
+/** Everything under the top sheet is inert, so Tab and clicks stay in it; the stacking follows the opening order.
+ *  So is a message's button from before the sheet opened: it opens 記一筆, which would replace one being edited. */
+function syncSheets() {
+  const shell = document.querySelector<HTMLElement>('.shell');
+  if (shell) shell.inert = openSheets.length > 0;
+  const action = document.querySelector<HTMLElement>('.toast-action');
+  if (action) action.inert = openSheets.length > 0;
+  openSheets.forEach((s, i) => {
+    s.scrim.inert = i < openSheets.length - 1;
+    s.scrim.style.zIndex = String(10 + i); // below the toast (20)
+  });
+}
+
+/** For shortcuts that would replace an open sheet: true (and the sheet asks) when one has unsaved input. */
+export function heldByUnsaved(): boolean {
+  if (!openSheets.some(s => s.unsaved)) return false;
+  const top = openSheets[openSheets.length - 1];
+  if (top.unsaved) top.ask();
+  return true;
+}
+
+const SheetUnsaved = createContext<(unsaved: boolean) => void>(() => {});
+
+/** Put inside a Sheet's form: while `when` is true, closing the sheet asks first. */
+export function Unsaved({ when }: { when: boolean }) {
+  const report = useContext(SheetUnsaved);
+  useLayoutEffect(() => {
+    report(when);
+    return () => report(false);
+  }, [when, report]);
+  return null;
+}
 
 export function Sheet({
   title,
@@ -25,33 +65,61 @@ export function Sheet({
   actions?: ReactNode; // beside 關閉, e.g. a HelpTip
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Sheets can stack (管理分類 over 記一筆): Esc closes only the top one.
-  useEffect(() => {
-    const el = ref.current!;
-    openSheets.push(el);
-    return () => void openSheets.splice(openSheets.indexOf(el), 1);
-  }, []);
   const reduce = useReducedMotion();
   const [closing, setClosing] = useState(false);
+  const [asking, setAsking] = useState(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  // Esc, the scrim and 關閉 fade the sheet out first; callers that close it themselves (after saving) don't wait.
-  const requestClose = useCallback(() => {
+  // Read while rendering: by the time effects run, an autoFocus field inside has taken the focus.
+  const [prev] = useState(() => document.activeElement as HTMLElement | null);
+  const field = useRef<HTMLElement | null>(null); // where 繼續編輯 goes back to
+  const ask = useCallback(() => {
+    const at = document.activeElement as HTMLElement | null;
+    if (!at?.closest('.unsaved')) field.current = at;
+    setAsking(true);
+  }, []);
+  const [entry] = useState<OpenSheet>(() => ({ scrim: null!, unsaved: false, ask }));
+  const report = useCallback(
+    (unsaved: boolean) => {
+      entry.unsaved = unsaved;
+      if (!unsaved) setAsking(false);
+    },
+    [entry],
+  );
+  // Layout effects: the page is usable again before the focus goes back, and before a sheet that replaces
+  // this one focuses its own field.
+  useLayoutEffect(() => {
+    entry.scrim = ref.current!.parentElement!;
+    openSheets.push(entry);
+    syncSheets();
+    // Leave focus alone if a field inside (autoFocus) already took it.
+    if (!ref.current!.contains(document.activeElement)) ref.current!.focus();
+    return () => {
+      openSheets.splice(openSheets.indexOf(entry), 1);
+      syncSheets();
+      prev?.focus?.();
+    };
+  }, [entry, prev]);
+  // The scrim, 關閉 and Esc fade the sheet out first; callers that close it themselves (after saving) don't wait.
+  const close = useCallback(() => {
     if (reduce) return closeRef.current();
     setClosing(true);
     setTimeout(() => closeRef.current(), 150);
   }, [reduce]);
+  const requestClose = useCallback(() => (entry.unsaved ? ask() : close()), [entry, ask, close]);
+  const keepEditing = useCallback(() => {
+    setAsking(false);
+    (ref.current?.contains(field.current) ? field.current : ref.current)?.focus();
+  }, []);
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    // Leave focus alone if a field inside (autoFocus) already took it.
-    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && openSheets[openSheets.length - 1] === ref.current && requestClose();
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      prev?.focus?.();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || openSheets[openSheets.length - 1] !== entry) return;
+      if (asking) keepEditing();
+      else requestClose();
     };
-  }, [requestClose]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [entry, asking, keepEditing, requestClose]);
   return (
     <div className={`scrim ${closing ? 'closing' : ''}`} onMouseDown={e => e.target === e.currentTarget && requestClose()}>
       <div className={`sheet ${wide ? 'wide' : ''} ${size ?? ''}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
@@ -63,8 +131,19 @@ export function Sheet({
               關閉
             </button>
           </span>
+          {asking && (
+            <div className="unsaved" role="alert">
+              <span>還沒儲存，關閉後填的內容會消失。</span>
+              <button type="button" className="chip" autoFocus onClick={keepEditing}>
+                繼續編輯
+              </button>
+              <button type="button" className="quiet danger" onClick={close}>
+                捨棄
+              </button>
+            </div>
+          )}
         </header>
-        {children}
+        <SheetUnsaved.Provider value={report}>{children}</SheetUnsaved.Provider>
       </div>
     </div>
   );
@@ -548,6 +627,7 @@ function GroupForm(props: {
         props.onSave(g);
       }}
     >
+      <Unsaved when={fieldsChanged(g, props.initial)} />
       <div className="field">
         <span className="field-head">
           <label htmlFor="group-name">名稱</label>
@@ -622,6 +702,7 @@ function AccountForm(props: {
         props.onSave(a);
       }}
     >
+      <Unsaved when={fieldsChanged(a, props.initial)} />
       <label>
         名稱
         <input value={a.name} autoFocus onChange={e => set({ name: e.target.value })} />
