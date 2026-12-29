@@ -84,8 +84,13 @@ def open_app_db() -> Db:
     return Db(path)
 
 
+def backup_app_db() -> Path:
+    """The daily backup while the app stays open (poller)."""
+    return auto_backup(APP_DIR / "data.db", APP_DIR / "backups")
+
+
 def auto_backup(src: Path, folder: Path) -> Path:
-    """Copy the database file aside on every launch, keeping the newest KEEP_BACKUPS copies."""
+    """Copy the database file aside on every launch and every new day, keeping the newest KEEP_BACKUPS copies."""
     dest = folder / f"data-{datetime.now():%Y%m%d-%H%M%S}.db"
     with closing(sqlite3.connect(src)) as conn:
         _copy(conn, dest)

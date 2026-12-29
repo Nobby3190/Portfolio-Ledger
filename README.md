@@ -27,6 +27,10 @@ npm --prefix frontend run build
 uv run portfolio-ledger
 ```
 
+## 關閉與結束
+
+按 × 或 ⌘W 只會收起視窗，程式留在背景繼續更新報價和提醒；點 Dock 圖示叫回視窗。要真的結束，按 ⌘Q。
+
 ## 資料
 
-資料庫在 `~/Library/Application Support/帳本 Ledger/data.db`，每次啟動自動備份到同資料夾的 `backups/`（保留 10 份）。
+資料庫在 `~/Library/Application Support/帳本 Ledger/data.db`，每次啟動和每天換日時自動備份到同資料夾的 `backups/`（保留 10 份）。

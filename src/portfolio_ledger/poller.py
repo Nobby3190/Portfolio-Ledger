@@ -38,10 +38,12 @@ def last_boundary(now: datetime, at: time, weekdays: set[int]) -> datetime:
 
 class Poller:
     def __init__(self, ledger: Ledger, on_update: Callable[[], None],
-                 send: Callable[[str, str], None] = notify.send) -> None:  # fmt: skip
+                 send: Callable[[str, str], None] = notify.send,
+                 backup: Callable[[], object] = lambda: None) -> None:  # fmt: skip
         self.ledger = ledger
         self.on_update = on_update
         self.send = send
+        self.backup = backup
         self._wake = threading.Event()
         self._force = False
         self._last_tw: datetime | None = None
@@ -88,16 +90,27 @@ class Poller:
         self._failures[key] = 0 if ok else self._failures[key] + 1
         self._retry[key] = None if ok else now + min(RETRY * 2 ** min(self._failures[key] - 1, 10), RETRY_MAX)
 
+    def new_day(self, now: datetime) -> None:
+        """Once per day: back up (the launch did it for the first one), then post recurring entries."""
+        today = now.date().isoformat()
+        if self._day == today:
+            return
+        first, self._day = self._day is None, today
+        if not first:
+            try:
+                self.backup()
+            except Exception:
+                log.exception("daily backup failed")
+        try:
+            if recurring.run_due(self.ledger):
+                self.on_update()
+        except Exception:  # never let the poller thread die
+            log.exception("recurring entries failed")
+
     def _run(self) -> None:
         while True:
             now = taipei_now()
-            if self._day != now.date().isoformat():
-                self._day = now.date().isoformat()
-                try:
-                    if recurring.run_due(self.ledger):
-                        self.on_update()
-                except Exception:  # never let the poller thread die
-                    log.exception("recurring entries failed")
+            self.new_day(now)
             if self.refresh_due(now):
                 try:
                     recurring.run_due(self.ledger)  # a 定額 waiting for today's close

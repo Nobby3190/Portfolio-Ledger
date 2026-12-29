@@ -11,8 +11,10 @@ from pathlib import Path
 
 import webview
 
+from . import notify
 from .api import Api
-from .db import APP_DIR, open_app_db
+from .background import keep_running
+from .db import APP_DIR, backup_app_db, open_app_db
 from .poller import Poller
 from .services import recurring
 from .services.ledger import Ledger
@@ -61,7 +63,8 @@ def main() -> None:
     except Exception:
         log.exception("recurring entries failed")
     windows: list[webview.Window] = []
-    poller = Poller(ledger, Notifier(windows))
+    reload_page = Notifier(windows)
+    poller = Poller(ledger, reload_page, backup=backup_app_db)
     api = Api(ledger, poller.refresh_now)
 
     # LEDGER_DEV_URL=http://localhost:5175 loads the Vite dev server (hot reload) instead of the build.
@@ -81,7 +84,10 @@ def main() -> None:
     )
     # Screen locked or Mac asleep: hide the amounts again (隱藏金額). Through a Notifier, since the
     # notification arrives on the Cocoa thread that evaluate_js waits on.
-    watch_lock(Notifier(windows, "window.ledgerLock && window.ledgerLock()"))
+    hide_amounts = Notifier(windows, "window.ledgerLock && window.ledgerLock()")
+    watch_lock(hide_amounts)
+    # Closing the window keeps the app running; ⌘Q quits. Back on screen, the page may be days old: reload it.
+    notify.on_click = keep_running(windows[0], on_hide=hide_amounts, on_show=reload_page)
 
     # The build is ES modules, which WKWebView won't load from file:// — serve it over local HTTP.
     webview.start(poller.start, debug=os.environ.get("LEDGER_DEBUG") == "1", http_server=True)

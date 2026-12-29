@@ -8,8 +8,11 @@ import logging
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 
 log = logging.getLogger(__name__)
+
+on_click: Callable[[], None] = lambda: None  # brings the window back; set by app.py. Any thread.
 
 _center = None
 _delegate = None  # kept alive: the center holds it weakly
@@ -32,6 +35,13 @@ def _bundle_center():
             # Shown as a banner even while the window is in front (macOS hides them otherwise).
             def userNotificationCenter_willPresentNotification_withCompletionHandler_(self, center, note, done):
                 done(UN.UNNotificationPresentationOptionBanner | UN.UNNotificationPresentationOptionList)
+
+            def userNotificationCenter_didReceiveNotificationResponse_withCompletionHandler_(self, center, response, done):
+                try:
+                    on_click()
+                except Exception:
+                    log.exception("notification click failed")
+                done()
 
         center = UN.UNUserNotificationCenter.currentNotificationCenter()
         _delegate = Delegate.alloc().init()
