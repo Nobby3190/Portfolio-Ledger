@@ -2,13 +2,23 @@
 
 把投資（台股、美股）和現金帳戶放在同一本帳裡的 Mac 桌面 app。交易用一行字記，報價和匯率自動抓，資料只存在本機。
 
-## 需要
+## 安裝
+
+需要 Apple Silicon（M1 以後）的 Mac，macOS 13 以上。打開「終端機」貼上這行，更新也用同一行：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Nobby3190/Portfolio-Ledger/main/scripts/install.sh | bash
+```
+
+更新前先按 ⌘Q 結束舊版，資料會保留。想手動下載，到 [Releases](https://github.com/Nobby3190/Portfolio-Ledger/releases/latest)。
+
+## 自己打包
+
+需要：
 
 - macOS
 - [uv](https://docs.astral.sh/uv/)（`brew install uv`）
 - Node.js（`brew install node`）
-
-## 安裝
 
 ```sh
 git clone https://github.com/Nobby3190/Portfolio-Ledger.git
