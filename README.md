@@ -10,7 +10,7 @@
 curl -fsSL https://raw.githubusercontent.com/Nobby3190/Portfolio-Ledger/main/scripts/install.sh | bash
 ```
 
-更新前先按 ⌘Q 結束舊版，資料會保留。想手動下載，到 [Releases](https://github.com/Nobby3190/Portfolio-Ledger/releases/latest)。
+更新前先按 ⌘Q 結束舊版，資料會保留。每版的改動見 [Releases](https://github.com/Nobby3190/Portfolio-Ledger/releases/latest)。
 
 ## 自己打包
 
