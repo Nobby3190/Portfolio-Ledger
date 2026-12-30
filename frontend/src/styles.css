@@ -1,4 +1,4 @@
-/* 帳本 Ledger — light: brown ink on warm cream, orange + ochre accents (暖色版 2026-10-21); dark: slate with a silver-blue accent.
+/* 帳本 Ledger — light: ivory-grey ground, indigo / blue / violet accents (象牙灰 2026-12-30); dark: slate with a silver-blue accent.
    Blocks are panels; numbers sit in aligned columns.
    Red/green are reserved for gains/losses; the brand slate-blue carries charts and meters;
    the allocation card gets its own categorical palette (no red/green in it). */
@@ -8,72 +8,73 @@
   --logo-a: #14337a; /* BrandMark: the L, the bars, their overlap (2026-12-25) */
   --logo-b: #4a7dff;
   --logo-c: #2c58cf;
-  --page: #fbf4e9;
-  --card: #fffdf8;
-  --card-2: #f6ecdd; /* hover, inputs, chips */
-  --ink: #2b2017;
-  --ink-2: #4b3a2b;
-  --muted: #6b5846; /* secondary text: ≥ 6:1 on --card */
-  --faint: #a8927b; /* tertiary only: axis ticks, placeholders */
-  --rule: #eddfcc;
-  --shade-1: #2b2017;
-  --shade-2: #5a4633;
-  --shade-3: #8a735c;
-  --shade-4: #b6a18b;
-  --shade-5: #d8c8b3;
-  --shade-6: #ede2d3;
+  --page: #f1efe9;
+  --card: #fdfcf9;
+  --card-2: #e8e6df; /* hover, inputs, chips */
+  --ink: #2a2b33;
+  --ink-2: #45464f;
+  --muted: #5c5d66; /* secondary text: ≥ 6:1 on --card */
+  --faint: #9a9a9f; /* tertiary only: axis ticks, placeholders */
+  --rule: #dddbd3;
+  --shade-1: #2a2b33;
+  --shade-2: #555660;
+  --shade-3: #85868f;
+  --shade-4: #afafb4;
+  --shade-5: #d0cfcd;
+  --shade-6: #e5e3de;
   /* 資產 dashboard: the line (≥ 3:1 on --page), the earlier period recessive, the chosen tab's underline */
-  --c-line: #c8571a;
-  --c-prev: #e5d4c0;
-  --c-tab: #d9661f;
-  --brand: #d9661f; /* orange: chart lines, meters (暖色版 2026-10-21; was indigo #4b54d8) */
-  --brand-soft: #f7cfad;
-  --gold: #c9961c; /* accent (ochre): title rules, small accents */
-  --gold-soft: #f8e7b6;
-  --red: #b3261e;
-  --green: #2e7d4f;
+  --c-line: #5468c4;
+  --c-prev: #cfccd6;
+  --c-tab: #5468c4;
+  --brand: #5468c4; /* indigo: chart lines, meters, main buttons (象牙灰 2026-12-30; was orange #d9661f) */
+  --brand-soft: #b3bdf0;
+  --gold: #c07ac4; /* accent (violet): title rules, small accents */
+  --gold-soft: #dcd3ea;
+  --red: #ab4543;
+  --green: #466d1d;
   --warn: #a35a00;
   /* allocation: investments deep, cash-like light */
-  --inv-1: #d9661f;
-  --inv-2: #e8932f;
-  --inv-3: #a8461a;
-  --inv-4: #f0b866;
-  --inv-5: #c47a33;
-  --csh-1: #8c9a4a;
-  --csh-2: #b4c07c;
-  --csh-3: #6d7c36;
-  --csh-4: #d8ddb0;
-  --csh-5: #a2ad64;
+  --inv-1: #5b6fd0;
+  --inv-2: #c07ac4;
+  --inv-3: #8a63c9;
+  --inv-4: #f09aa8;
+  --inv-5: #3f4ea3;
+  --csh-1: #62b4d3;
+  --csh-2: #f3cb5e;
+  --csh-3: #46ab98;
+  --csh-4: #f4ab7a;
+  --csh-5: #a5d3e4;
   /* 大膽版 (2026-10-16). hue-*: lines, bars and text on cards (≥ 4.5:1 on --card). tone-*: solid squares and
-     tiles under white icons/text. s-*: the big tiles, the same in both themes. None is red, green or amber. */
-  --hue-indigo: #b8501a;
-  --hue-sky: #8a6510;
-  --hue-teal: #5c762a;
-  --hue-plum: #9c3b48;
-  --hue-sand: #7a5330;
-  --tone-indigo: #c8581c;
-  --tone-sky: #a87412;
-  --tone-teal: #647f2c;
-  --tone-plum: #a3404c;
-  --tone-sand: #835a34;
+     tiles under white icons/text. s-*: the big tiles, the same in both themes. None is red or amber; teal's slot is a jade
+     green in 亮色, for categories and 目標配置 only, never for a loss. */
+  --hue-indigo: #4a5cb5;
+  --hue-sky: #23759a;
+  --hue-teal: #23786a;
+  --hue-plum: #a2429f;
+  --hue-sand: #b4532a;
+  --tone-indigo: #5b6fd0;
+  --tone-sky: #26799c;
+  --tone-teal: #25806f;
+  --tone-plum: #c05fbd;
+  --tone-sand: #f0935a;
   /* rose, ocean, stone: only picked by hand in 管理分類 (the names are slots: each theme has its own set) */
-  --tone-rose: #a8437a;
-  --tone-ocean: #2f6d8c;
-  --tone-stone: #6b737d;
-  --tone-expense: #b0603a;
-  --tone-income: #a07a1a;
-  --tone-neutral: #a8927b;
-  --s-slate: #3b2d21;
-  --s-indigo: #c8561a;
-  --s-sky: #a36c0e;
-  --s-teal: #5a7228;
-  --s-plum: #8f3442;
-  --s-sand: #6e4a28;
+  --tone-rose: #e0698f;
+  --tone-ocean: #3f82d1;
+  --tone-stone: #767784;
+  --tone-expense: #8a63c9;
+  --tone-income: #2f93bd;
+  --tone-neutral: #9a9a9f;
+  --s-slate: #35387d;
+  --s-indigo: #4b5390;
+  --s-sky: #4b7a90;
+  --s-teal: #37796c;
+  --s-plum: #8f4b90;
+  --s-sand: #6b4b90;
   --on-solid: #ffffff;
   /* how much of its colour a card header / a category tile takes (亮色: cards stay plain, see the end of the file) */
   --card-wash: 0%;
-  --tile-wash: 12%;
-  --shadow: 0 1px 2px rgb(90 55 20 / 0.05), 0 10px 28px -16px rgb(90 55 20 / 0.22);
+  --tile-wash: 16%;
+  --shadow: 0 1px 2px rgb(50 50 70 / 0.05), 0 10px 28px -16px rgb(50 50 80 / 0.2);
   --num: 'Bricolage Grotesque Variable', -apple-system, 'PingFang TC', sans-serif;
   --text: -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif;
   color-scheme: light;
@@ -4419,47 +4420,94 @@ body {
   min-width: 0;
 }
 
-/* ── 亮色：卡片中性，顏色只給資料 (2026-10-19；2026-10-21 改暖色：主色橘、主卡橘色漸層) ──────
-   使用者覺得每張卡各一個顏色、三頁主卡三種顏色，看起來不統一。亮色模式下，介面外框（卡片的小方塊、
-   邊框、卡內的條、主卡、色磚、側欄、結論條）一律用主色橘；色票只留給資料：分類圖示與方塊、
+/* ── 亮色：卡片中性，顏色只給資料 (2026-10-19；2026-12-30 改象牙灰底、主色靛藍) ──────
+   使用者覺得每張卡各一個顏色、三頁主卡三種顏色，看起來不統一。亮色模式下，介面外框（
+   邊框、卡內的條、主卡、色磚、側欄、結論條）一律用主色靛藍（卡片標題的小方塊和側欄三個圖示各有顏色，2026-12-30）；色票只留給資料：分類圖示與方塊、
    持股代號、圖表、資產配置色帶、儲蓄目標環。暗色維持每卡一色。放在檔尾，蓋過前面同權重的規則。 */
 @media (prefers-color-scheme: light) {
   .card[aria-labelledby] {
-    --a: var(--brand);
     border-color: var(--rule);
   }
-  /* the total: the one dark panel, espresso with an orange glow, so up/down colours still read */
+  /* apricot itself, not its darker text colour, which looks brown as a bar */
+  .card[aria-labelledby='cat-h'],
+  .card[aria-labelledby='ycat-h'],
+  .card[aria-labelledby='life-h'] {
+    --a: var(--tone-sand);
+  }
+  .month-tabs > button:not(.on) .tab-bar span {
+    background: color-mix(in srgb, var(--tone-sand) 65%, var(--card));
+  }
+  /* the main panel: pale lavender into pink, dark text. It was a dark block until 2026-12-30, which
+     stood apart from the ivory page; large areas stay pale in 亮色, colour goes to the small marks. */
   .app .card.hero {
-    --card: #3a2618;
-    --card-2: #4a3221;
-    --ink: #fbf1e4;
-    --ink-2: #f0dfc9;
-    --muted: #d6bfa3;
-    --faint: #a88d70;
-    --brand: #ffa552;
-    border-color: transparent;
-    background:
-      radial-gradient(120% 90% at 100% 0%, rgb(255 150 60 / 0.32), transparent 55%),
-      radial-gradient(90% 80% at 0% 100%, rgb(230 180 60 / 0.16), transparent 60%),
-      linear-gradient(155deg, #5a3820 0%, #3a2618 55%, #24170e 100%);
-    box-shadow: 0 18px 40px -20px rgb(90 50 15 / 0.6);
-    /* allocation bar: investments orange/yellow, cash sage */
-    --inv-1: #ff9f4a;
-    --inv-2: #ffc75e;
-    --inv-3: #e8722a;
-    --inv-4: #ffdf9c;
-    --inv-5: #f2a93b;
-    --csh-1: #a9b86a;
-    --csh-2: #c8d494;
-    --csh-3: #8a9a4e;
-    --csh-4: #dfe6bb;
-    --csh-5: #b7c47f;
+    --card: #fdfcf9;
+    --card-2: rgb(84 104 196 / 0.13);
+    --ink: #2a2b33;
+    --ink-2: #45464f;
+    --muted: #55566a;
+    --faint: #85869a;
+    --rule: rgb(84 104 196 / 0.18);
+    --brand: #5468c4;
+    --red: #a63e3c;
+    --green: #40651a;
+    border-color: rgb(84 104 196 / 0.16);
+    background: linear-gradient(120deg, #e4e8fa 0%, #ece4f6 52%, #f9e6e6 100%);
+    box-shadow: var(--shadow);
+  }
+  .app .card.hero::before {
+    background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 0%), rgb(255 255 255 / 0.55), transparent 65%);
   }
   .app .card.hero .label {
-    color: #f3cf9c;
+    color: var(--muted);
   }
   .app .card.hero .tip {
-    background: #24170e;
+    background: var(--card);
+    border-color: var(--rule);
+  }
+  .app .budget-ring .track {
+    stroke: rgb(84 104 196 / 0.15);
+  }
+  .app .card.hero .budget-ring.near .fill {
+    stroke: var(--tone-sand);
+  }
+  .app .card.hero .budget-line.near span {
+    background: var(--tone-sand);
+  }
+  /* near or over a budget: --warn as a bar looks brown here */
+  .meter.near > span,
+  .meter.over > span {
+    background: #e27230;
+  }
+  /* buttons and what is picked (記一筆, chips, the month): a pale indigo tile with indigo text */
+  .primary,
+  .chip.on,
+  .month-tabs > button.on {
+    background: #dde2f8;
+    border-color: #b9c3ee;
+    color: #3a4a9f;
+  }
+  .primary {
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px #b9c3ee;
+  }
+  .primary:hover:not(:disabled) {
+    background: #cfd6f5;
+  }
+  .month-tabs > button.on > span:first-child {
+    color: inherit;
+  }
+  .month-tabs > button.on .tab-bar span {
+    background: var(--brand);
+  }
+  .primary kbd {
+    background: rgb(84 104 196 / 0.16);
+  }
+  .card[aria-labelledby='fire-h'] .answer {
+    background: #e2ebf8;
+    color: var(--ink);
+  }
+  .card[aria-labelledby='fire-h'] .answer .muted {
+    color: var(--muted);
   }
   .app .ribbon-legend {
     color: var(--muted);
@@ -4471,13 +4519,24 @@ body {
   .app .budget-ring:not(.near):not(.over) .fill {
     stroke: var(--brand);
   }
-  .rail-assets,
-  .rail-money,
-  .rail-plan {
+  /* the three views keep a colour each, on the small tile only */
+  .rail-assets {
     --nb: var(--brand);
   }
-  .cal small,
-  .card[aria-labelledby='fire-h'] .answer {
+  .rail-money {
+    --nb: #bd4a7a;
+  }
+  .rail-plan {
+    --nb: var(--tone-teal);
+  }
+  /* category icons: a pastel tile with the icon in the same hue, darker (the user's swatches) */
+  .icon-badge.solid,
+  .trow:hover .icon-badge.solid {
+    color: color-mix(in srgb, var(--t) 72%, #1d1d3a);
+    background: color-mix(in srgb, var(--t) 26%, var(--card));
+    box-shadow: none;
+  }
+  .cal small {
     background: var(--brand);
   }
 }

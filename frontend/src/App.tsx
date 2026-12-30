@@ -104,7 +104,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [fresh]);
 
-  // The dark hero cards carry a faint glow that follows the pointer (CSS reads --mx/--my).
+  // The hero cards carry a faint glow that follows the pointer (CSS reads --mx/--my).
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const card = (e.target as Element | null)?.closest?.<HTMLElement>('.card.hero');

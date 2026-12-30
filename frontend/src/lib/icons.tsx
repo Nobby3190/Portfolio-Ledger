@@ -147,7 +147,7 @@ const ICON_TONES: Partial<Record<keyof typeof PATHS, string>> = {
 };
 
 /** The tones a category can be given in 管理分類 (finance.CATEGORY_COLORS). The names are slots, not hues:
- *  each theme has its own set (indigo is orange in 亮色), so the swatches are only numbered. */
+ *  each theme has its own set (sand is apricot in 亮色), so the swatches are only numbered. */
 export const CATEGORY_COLORS = ['indigo', 'sky', 'teal', 'plum', 'sand', 'rose', 'ocean', 'stone'];
 
 // The colours picked in 管理分類, by `${kind}:${name}`; App sets them from each state.
