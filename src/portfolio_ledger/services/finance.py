@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import re
 import unicodedata
 from datetime import date as Date
 from decimal import Decimal, InvalidOperation
@@ -318,6 +319,15 @@ def set_budget(lg: Ledger, category_id: int, amount: str) -> None:
 CATEGORY_COLORS = ("indigo", "sky", "teal", "plum", "sand", "rose", "ocean", "stone")
 
 
+def _hex_color(text: str) -> str | None:
+    """A typed colour code as '#rrggbb', or None if it isn't one. parseHex in lib/color.ts is the same rule."""
+    m = re.fullmatch(r"[ \t\r\n]*#?([0-9a-f]{3}|[0-9a-f]{6})[ \t\r\n]*", unicodedata.normalize("NFKC", str(text)).lower())
+    if m is None:
+        return None
+    code = m[1]
+    return "#" + (code if len(code) == 6 else "".join(ch * 2 for ch in code))
+
+
 def _category_name(lg: Ledger, name: str, kind: str, skip: int | None = None) -> str:
     """A new or changed category name, checked: one word of a quick command, not taken in its kind."""
     name = unicodedata.normalize("NFKC", name).strip()
@@ -383,7 +393,9 @@ def rename_category(lg: Ledger, category_id: int, name: str) -> None:
 def set_category_color(lg: Ledger, category_id: int, color: str | None) -> None:
     _get_category(lg, category_id)
     if color and color not in CATEGORY_COLORS:
-        raise FinanceError("沒有這個顏色")
+        color = _hex_color(color)
+        if color is None:
+            raise FinanceError("沒有這個顏色，色碼格式像 #3A7BD5")
     repo.set_category_color(lg.db, category_id, color or None)
 
 

@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react';
 import { BRANDS, type BrandSlug, brandOf } from './brands';
+import { onColor } from './color';
 
 /** Hand-drawn icons for account types and income/expense categories (DESIGN.md 2「圖示」).
  *  24×24, stroked in currentColor so they follow the theme tokens. Geometric since 2026-10-23: flat
@@ -150,6 +151,10 @@ const ICON_TONES: Partial<Record<keyof typeof PATHS, string>> = {
  *  each theme has its own set (sand is apricot in 亮色), so the swatches are only numbered. */
 export const CATEGORY_COLORS = ['indigo', 'sky', 'teal', 'plum', 'sand', 'rose', 'ocean', 'stone'];
 
+const isCode = (color: string) => color.startsWith('#');
+/** A category colour as CSS: a colour code as it is, a tone name as the theme's tone. */
+const cssColor = (color: string) => (isCode(color) ? color : `var(--tone-${color})`);
+
 // The colours picked in 管理分類, by `${kind}:${name}`; App sets them from each state.
 let customTones = new Map<string, string>();
 export function setCategoryColors(cats: { name: string; kind: string; color: string | null }[]) {
@@ -159,12 +164,16 @@ const customTone = (name: string | null | undefined, kind: string) => (name ? cu
 
 /** Solid colour square at the start of a row; brand logos and expenses without a known category use
  *  the brand slate, income the silver-blue, everything else grey. Given its category, a colour picked
- *  in 管理分類 wins (not over a brand logo). */
+ *  in 管理分類 wins (not over a brand logo); a colour code is shown as it is, under a white or dark icon. */
 export function IconBadge({ name, tone = 'neutral', category }: { name: IconName; tone?: IconTone; category?: string | null }) {
   const custom = tone !== 'neutral' && !name.startsWith('brand:') ? customTone(category, tone) : undefined;
   const hue = custom ?? (tone === 'income' ? 'income' : (ICON_TONES[name as keyof typeof PATHS] ?? (tone === 'expense' ? 'expense' : 'neutral')));
+  const code = isCode(hue);
   return (
-    <span className={`icon-badge ${tone} solid`} style={{ '--t': `var(--tone-${hue})` } as React.CSSProperties}>
+    <span
+      className={`icon-badge ${tone} solid ${code ? 'custom' : ''}`}
+      style={{ '--t': cssColor(hue), ...(code && { '--on-t': onColor(hue) }) } as React.CSSProperties}
+    >
       <Icon name={name} />
     </span>
   );
@@ -172,7 +181,7 @@ export function IconBadge({ name, tone = 'neutral', category }: { name: IconName
 
 /** The same colour for a category name, for tiles and chips that show no icon. */
 export const categoryTone = (name: string | null, kind: string) =>
-  `var(--tone-${customTone(name, kind) ?? autoTone(name, kind)})`;
+  cssColor(customTone(name, kind) ?? autoTone(name, kind));
 
 /** A category's colour from its name (管理分類「自動」). */
 export const autoTone = (name: string | null, kind: string) =>

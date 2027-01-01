@@ -3863,6 +3863,12 @@ body {
   width: 17px;
   height: 17px;
 }
+/* a colour code typed in 管理分類: shown as it is in both themes, over the hover and the 亮色 pastel tile */
+.icon-badge.solid.custom,
+.trow:hover .icon-badge.solid.custom {
+  color: var(--on-t);
+  background: var(--t);
+}
 
 /* ── bars: thicker, tinted track, gradient fill in their colour ── */
 .meter {
@@ -4476,6 +4482,44 @@ body {
   left: -6px;
   width: max-content;
   max-width: min(380px, 80vw);
+}
+.cat-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 14px;
+}
+.cat-code label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* more specific than the category name's input in the same row, also when it is archived */
+.cat-admin-row .cat-admin-name .cat-code .inline-input {
+  flex: none;
+  width: 104px;
+  text-align: left;
+  opacity: 1;
+}
+.cat-code .inline-input::placeholder {
+  color: var(--faint);
+}
+.cat-code .quiet {
+  color: var(--ink);
+}
+.cat-code .quiet:disabled {
+  color: var(--faint);
+  background: none;
+  cursor: default;
+}
+/* a line of its own that takes the menu's width without widening it */
+.cat-code-error {
+  width: 0;
+  min-width: 100%;
+  font-size: 13px;
+  color: var(--red);
 }
 .cat-menu-list {
   right: 0;

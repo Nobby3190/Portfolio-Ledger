@@ -275,7 +275,7 @@ export interface Category {
   count: number; // all time
   parent_id: number | null; // 子類別: rolls up into this one
   sort: number;
-  color: string | null; // a tone name (sky, plum…) picked in 管理分類; null = from the name
+  color: string | null; // a tone name (sky, plum…) or '#rrggbb' picked in 管理分類; null = from the name
   archived: boolean; // listed last; not offered as a composer chip
 }
 

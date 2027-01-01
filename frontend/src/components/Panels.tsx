@@ -1,8 +1,9 @@
-import { type CSSProperties, type ReactNode, type RefObject, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, type RefObject, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { checkMail, MAIL_KINDS, mailMessage } from '../lib/appleMail';
 import { accountIcon, autoTone, CATEGORY_COLORS, categoryIcon, Icon, IconBadge, type IconName } from '../lib/icons';
 import { categoryTree } from '../lib/categories';
+import { parseHex } from '../lib/color';
 import { accountColor, INSTITUTIONS, type Institution, type InstitutionKind, institutionOf, SWATCHES } from '../lib/institutions';
 import { useReducedMotion } from '../lib/motion';
 import { Money } from '../lib/privacy';
@@ -1017,7 +1018,7 @@ export function CategoriesPanel({ state, initial = 'expense', onState, onClose }
           <b>改名</b>
           週期性收支裡用到這個分類的也會一起改。
           <b>顏色</b>
-          點名稱前的圖示挑。「自動」是照名稱配的顏色。
+          點名稱前的圖示挑，也可以輸入色碼（<code>#3A7BD5</code>）。「自動」是照名稱配的顏色。
           <b>封存與刪除</b>
           封存的分類不會出現在記帳的分類鈕，沒花費的月份也不列進報表；打它的完整名稱還是會記進去。沒有任何紀錄、也沒有週期性收支用到的分類才能刪除。
         </HelpTip>
@@ -1136,7 +1137,7 @@ function CategoryKind({ kind, cats, onDone }: { kind: 'income' | 'expense'; cats
   );
 }
 
-/** The row's icon in its colour; a click opens the swatches (自動 + CATEGORY_COLORS). */
+/** The row's icon in its colour; a click opens the swatches (自動 + CATEGORY_COLORS) and a field for a colour code. */
 function CategoryColor({ c, onPick }: { c: Category; onPick(color: string | null): Promise<boolean> }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -1151,29 +1152,78 @@ function CategoryColor({ c, onPick }: { c: Category; onPick(color: string | null
         <IconBadge name={categoryIcon(c.name, c.kind)} tone={c.kind} category={c.name} />
       </button>
       {open && (
-        <span className="cat-pop swatches" role="radiogroup" aria-label={`${c.name}的顏色`}>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={!c.color}
-            className={`swatch auto ${!c.color ? 'on' : ''}`}
-            style={{ '--sw': `var(--tone-${autoTone(c.name, c.kind)})` } as CSSProperties}
-            onClick={() => pick(null)}
-          >
-            自動
-          </button>
-          {CATEGORY_COLORS.map((k, i) => (
+        <span className="cat-pop">
+          <span className="swatches" role="radiogroup" aria-label={`${c.name}的顏色`}>
             <button
-              key={k}
               type="button"
               role="radio"
-              aria-checked={c.color === k}
-              aria-label={`顏色 ${i + 1}`}
-              className={`swatch ${c.color === k ? 'on' : ''}`}
-              style={{ '--sw': `var(--tone-${k})` } as CSSProperties}
-              onClick={() => pick(k)}
-            />
-          ))}
+              aria-checked={!c.color}
+              className={`swatch auto ${!c.color ? 'on' : ''}`}
+              style={{ '--sw': `var(--tone-${autoTone(c.name, c.kind)})` } as CSSProperties}
+              onClick={() => pick(null)}
+            >
+              自動
+            </button>
+            {CATEGORY_COLORS.map((k, i) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={c.color === k}
+                aria-label={`顏色 ${i + 1}`}
+                className={`swatch ${c.color === k ? 'on' : ''}`}
+                style={{ '--sw': `var(--tone-${k})` } as CSSProperties}
+                onClick={() => pick(k)}
+              />
+            ))}
+          </span>
+          {/* keyed by the saved colour, so the field always starts from it */}
+          <ColorCode key={c.color ?? ''} name={c.name} saved={c.color && parseHex(c.color)} onApply={pick} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The colour code field under the swatches, with the colour beside it while typing; saved by Enter or 套用. */
+function ColorCode({ name, saved, onApply }: { name: string; saved: string | null; onApply(color: string): void }) {
+  const [text, setText] = useState(saved?.toUpperCase() ?? '');
+  const [refused, setRefused] = useState(false);
+  const errorId = useId();
+  const color = parseHex(text);
+  return (
+    <span className="cat-code">
+      <label>
+        色碼
+        <input
+          className="inline-input"
+          value={text}
+          placeholder="#3A7BD5"
+          aria-label={`${name}的色碼`}
+          aria-invalid={refused}
+          aria-describedby={refused ? errorId : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={e => {
+            setText(e.target.value);
+            setRefused(false);
+          }}
+          onKeyDown={e => {
+            // Enter that only picks a word in the input method; WebKit sends it after the composition, as 229.
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            if (color) onApply(color);
+            else setRefused(true);
+          }}
+        />
+      </label>
+      <span className={`swatch ${color && color === saved ? 'on' : ''}`} style={{ '--sw': color ?? 'transparent' } as CSSProperties} aria-hidden />
+      <button type="button" className="quiet" disabled={!color} onClick={() => color && onApply(color)}>
+        套用
+      </button>
+      {refused && (
+        <span id={errorId} className="cat-code-error" role="alert">
+          色碼格式像 #3A7BD5
         </span>
       )}
     </span>
