@@ -341,15 +341,6 @@ class Api:
 
         return _call(run)
 
-    def export_holdings_md(self) -> dict[str, Any]:
-        def run() -> dict[str, Any]:
-            dest = Path.home() / "Downloads" / f"Portfolio-Ledger-持倉-{datetime.now():%Y%m%d-%H%M}.md"
-            dest.write_text(tracking.holdings_markdown(self._ledger), encoding="utf-8")
-            subprocess.run(["open", "-R", str(dest)], check=False)
-            return {"path": str(dest)}
-
-        return _call(run)
-
     # ── 股利 ──
 
     def get_dividends(self) -> dict[str, Any]:

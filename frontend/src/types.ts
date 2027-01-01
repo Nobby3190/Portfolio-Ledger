@@ -635,10 +635,8 @@ export interface GroupInput {
   color?: string;
 }
 
-/** 設定 → Apple Mail → 檢查 (providers/apple_mail.py): counts only. */
-export type AppleMail =
-  | { status: 'ok'; days: number; groups: { key: 'notice' | 'bill'; count: number; latest: string | null; full: number; partial: number; missing: number }[] }
-  | { status: 'denied' | 'not_found' | 'failed' };
+/** 設定 → 再試一次 (providers/apple_mail.py): whether the mail can be read. The counts that come with ok aren't shown. */
+export type AppleMail = { status: 'ok' | 'denied' | 'not_found' | 'failed' };
 
 /** 刷卡帶入 (services/card_inbox.py): a card charge from a bank's notice, waiting to be recorded. */
 export interface CardItem {

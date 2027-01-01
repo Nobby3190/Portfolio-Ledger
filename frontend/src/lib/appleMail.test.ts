@@ -2,16 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { checkMail, mailMessage } from './appleMail';
 
 describe('mailMessage', () => {
-  it('says it can read, and over how many days', () => expect(mailMessage({ status: 'ok', days: 120, groups: [] })).toEqual({ text: '讀得到，最近 120 天的國泰世華信件：', bad: false }));
   it('points to the setting without permission', () => {
-    const m = mailMessage({ status: 'denied' });
-    expect(m.bad).toBe(true);
-    for (const part of ['系統設定 → 隱私權與安全性 → 完全取用磁碟', '帳本 Ledger', '重新打開']) expect(m.text).toContain(part);
+    for (const part of ['系統設定 → 隱私權與安全性 → 完全取用磁碟', '帳本 Ledger', '重新打開']) expect(mailMessage('denied')).toContain(part);
   });
   it('tells missing data from a failed read', () => {
-    expect(mailMessage({ status: 'not_found' }).text).toContain('找不到');
-    expect(mailMessage({ status: 'failed' }).text).toContain('讀取失敗');
+    expect(mailMessage('not_found')).toContain('找不到');
+    expect(mailMessage('failed')).toContain('讀取失敗');
   });
+  it('names the button there is', () => expect(mailMessage('failed')).toContain('再試一次'));
 });
 
 describe('checkMail', () => {

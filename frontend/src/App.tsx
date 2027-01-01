@@ -10,8 +10,9 @@ import { DividendsCard, DividendsTile } from './components/Dividends';
 import { Holdings } from './components/Holdings';
 import { LoansCard } from './components/Loans';
 import { MoneyView } from './components/MoneyView';
-import { AccountsPanel, CategoriesPanel, heldByUnsaved, SettingsPanel } from './components/Panels';
+import { AccountsPanel, CategoriesPanel, heldByUnsaved } from './components/Panels';
 import { PlanView } from './components/PlanView';
+import { SettingsPanel } from './components/Settings';
 import { AllocationCard, NetWorthCard } from './components/Summary';
 import { WatchlistCard } from './components/Watchlist';
 import { BrandMark, Icon, type IconName, setCategoryColors } from './lib/icons';
@@ -393,7 +394,7 @@ export default function App() {
           />
         )}
         {panel === 'accounts' && <AccountsPanel state={state} onState={setState} onClose={() => setPanel(null)} />}
-        {panel === 'settings' && <SettingsPanel state={state} onState={setState} onClose={() => setPanel(null)} />}
+        {panel === 'settings' && <SettingsPanel state={state} onState={setState} onSay={say} onClose={() => setPanel(null)} />}
         {panel === 'search' && <SearchPanel state={state} onEdit={editFromSearch} onClose={() => setPanel(null)} />}
         {panel === 'categories' && <CategoriesPanel state={state} initial={catKind} onState={setState} onClose={() => setPanel(null)} />}
         {panel === 'recurring' && <RecurringPanel state={state} onState={setState} onToast={say} onClose={() => setPanel(null)} />}

@@ -46,7 +46,6 @@ interface PyApi {
   get_fundamentals(symbol: string, force: boolean): Promise<Res<{ fundamentals: Fundamentals }>>;
   copy_text(text: string): Promise<Res<object>>;
   copy_holdings(): Promise<Res<{ text: string }>>;
-  export_holdings_md(): Promise<Res<{ path: string }>>;
   get_watchlist(): Promise<Res<{ watchlist: WatchRow[] }>>;
   add_watch(symbol: string): Promise<Res<{ symbol: string; watchlist: WatchRow[] }>>;
   remove_watch(symbol: string): Promise<Res<{ watchlist: WatchRow[] }>>;
@@ -128,12 +127,12 @@ export const api = {
   saveLifePlan: async (data: LifePlanInput) => (await py()).save_life_plan(data),
   deleteLifePlan: async (id: number) => (await py()).delete_life_plan(id),
   advice: async () => (await py()).get_advice(),
+  /** No screen uses it since 2027-01-01; kept for the fuller 健檢 (DESIGN.md 設定). */
   saveAdviceThresholds: async (values: Record<string, string>) => (await py()).save_advice_thresholds(values),
   dividends: async () => (await py()).get_dividends(),
   fundamentals: async (symbol: string, force = false) => (await py()).get_fundamentals(symbol, force),
   copyText: async (text: string) => (await py()).copy_text(text),
   copyHoldings: async () => (await py()).copy_holdings(),
-  exportHoldingsMd: async () => (await py()).export_holdings_md(),
   watchlist: async () => (await py()).get_watchlist(),
   addWatch: async (symbol: string) => (await py()).add_watch(symbol),
   removeWatch: async (symbol: string) => (await py()).remove_watch(symbol),

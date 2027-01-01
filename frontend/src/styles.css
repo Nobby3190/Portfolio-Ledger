@@ -1349,17 +1349,63 @@ button.trow:hover {
   margin-top: 8px;
 }
 
-.mail-head {
+/* 設定 (Settings.tsx). A 「?」 opens across the whole row, so that a long one stays inside the sheet. */
+.set-row {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
 }
 
-.mail-t {
-  --cols: minmax(0, 1fr) 36px 92px 36px 48px 36px;
+.set-row .help-tip {
+  position: static;
 }
 
-/* 刷卡帶入: 待確認刷卡 on top of 收支, and its settings (CardInbox.tsx) */
+.set-row .help-pop {
+  left: 0;
+  right: 0;
+  width: auto;
+}
+
+.set-field {
+  display: grid;
+  gap: 4px;
+}
+
+.set-sec {
+  margin-top: 20px;
+}
+
+.set-sec h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.set-sec > .form,
+.set-sec > .actions {
+  margin-top: 10px;
+}
+
+/* in sight wherever the sheet is scrolled; -24px is its bottom padding */
+.set-msg {
+  position: sticky;
+  bottom: -24px;
+  z-index: 2;
+  margin: 8px -24px 0;
+}
+
+.set-msg .message {
+  max-height: 30vh;
+  margin: 0;
+  padding: 8px 24px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  background: var(--card);
+}
+
+/* 刷卡帶入: 待確認刷卡 on top of 收支, and its settings (Settings.tsx) */
 .inbox-t {
   --cols: 18px 44px minmax(0, 1fr) 150px minmax(84px, auto) auto;
 }
@@ -1417,7 +1463,11 @@ button.trow:hover {
 }
 
 .card-mail-t {
-  --cols: minmax(0, 1fr) minmax(0, 1fr) 136px;
+  --cols: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.card-start-t {
+  --cols: minmax(0, 1fr) 150px;
 }
 
 .card-mail-t .thead > span {

@@ -411,26 +411,3 @@ def holdings_line(lg: Ledger) -> str:
     if cash + invested > 0:
         parts.append(f"現金 {cash / (cash + invested) * 100:.0f}%")
     return "/portfolio-review " + ", ".join(parts)
-
-
-def holdings_markdown(lg: Ledger) -> str:
-    st = lg.state()
-    lines = [
-        f"# 持倉 {lg.today().isoformat()}",
-        "",
-        "由帳本 Ledger 匯出。在 Claude Code 的 ai-berkshire 資料夾貼上下面這行：",
-        "",
-        "```",
-        holdings_line(lg),
-        "```",
-        "",
-        "| 代號 | 名稱 | 股數 | 平均成本 | 市值（台幣） | 佔總資產 | 未實現損益（台幣） |",
-        "|---|---|---:|---:|---:|---:|---:|",
-    ]
-    for h in st["holdings"]:
-        lines.append(
-            f"| {h['symbol']} | {h['name']} | {h['qty']} | {h['avg_cost']} {h['cost_currency']} | {h['value_twd']} |"
-            f" {h['weight'] * 100:.1f}% | {h['unrealized']} |"
-        )
-    lines += ["", f"總資產 NT$ {st['total']}；投資總報酬 {st['total_return']}（{st['total_return_pct'] or '—'}）"]
-    return "\n".join(lines) + "\n"

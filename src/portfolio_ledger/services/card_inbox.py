@@ -22,7 +22,7 @@ from .quick import ParseError, format_command, parse
 DAYS = 90  # how far back mail is read
 LOOK_AGAIN = 1800  # seconds between looking for the files of mail not downloaded yet: that lists all of Mail's folders
 TRY_AGAIN = ("partial", "failed")  # card_mails.status: nothing was read yet
-BAD_NAME = "帳戶或分類的名稱會被認成別的，沒有記錄任何一筆；請到設定改名後再試"
+BAD_NAME = "帳戶或分類的名稱會被認成別的，沒有記錄任何一筆；請先改帳戶或分類的名稱再試"
 NO_SHOP = "(店名未提供)"
 log = logging.getLogger(__name__)
 

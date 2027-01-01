@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { mailMessage } from '../lib/appleMail';
 import { chosen as chosenOf, followAccounts, type Pick, pickCategory, problemText, rowsOf, worthShowing } from '../lib/cardInbox';
 import { categoryTree } from '../lib/categories';
 import { Money } from '../lib/privacy';
+import { attempt } from '../lib/settings';
 import type { CardItem, CardMail, State } from '../types';
 import { HelpTip } from './Panels';
 
@@ -13,19 +14,30 @@ type Result = { ok: true; card_mail: CardMail } | { ok: false; error: string };
 /** The card charges read from the mail; read again whenever the page's state is. */
 export function useCardMail(state: State) {
   const [report, setReport] = useState<CardMail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const given = useRef(0); // what an action returned is newer than a read begun before it
+  const put = useCallback((r: CardMail) => {
+    given.current++;
+    setReport(r);
+  }, []);
   useEffect(() => {
     let live = true;
-    void api.cardMail().then(r => live && r.ok && setReport(r.card_mail));
+    const before = given.current;
+    void attempt(api.cardMail).then(r => {
+      if (!live) return;
+      if (r.ok && given.current === before) setReport(r.card_mail);
+      setError(r.ok ? null : r.error);
+    });
     return () => {
       live = false;
     };
   }, [state]);
-  return [report, setReport] as const;
+  return [report, put, error] as const;
 }
 
 /** A new state makes everything on screen read its own part again. */
-async function reload(onState: (s: State) => void) {
-  const r = await api.state();
+export async function reload(onState: (s: State) => void) {
+  const r = await attempt(api.state);
   if (r.ok) onState(r.state);
 }
 
@@ -103,7 +115,7 @@ export function CardInbox({ state, onState, onSay, onSettings }: { state: State;
             <b>可能有退款</b>
             同一筆刷卡另外有退款通知。退款不能從這裡記，請自己記。
             <b>略過</b>
-            略過的在「設定 → 刷卡帶入」可以復原。刪掉已記錄的那筆支出，刷卡會回到這裡。
+            略過的在「設定 → 進階」可以復原。刪掉已記錄的那筆支出，刷卡會回到這裡。
           </HelpTip>
         </span>
         {rows.length > 0 && (
@@ -115,7 +127,14 @@ export function CardInbox({ state, onState, onSay, onSettings }: { state: State;
           </span>
         )}
       </header>
-      {report.status && report.status !== 'ok' && <p className="message bad">{mailMessage({ status: report.status }).text}</p>}
+      {report.status && report.status !== 'ok' && (
+        <p className="message bad inbox-line">
+          {mailMessage(report.status)}
+          <button type="button" className="quiet" onClick={onSettings}>
+            去設定
+          </button>
+        </p>
+      )}
       {report.problems.map(p => (
         <p key={`${p.bank}-${p.status}`} className="message bad inbox-line">
           {problemText(p)}
@@ -190,147 +209,5 @@ export function CardInbox({ state, onState, onSay, onSettings }: { state: State;
         </>
       )}
     </section>
-  );
-}
-
-/** 設定 → 刷卡帶入: the switch, which account each card is, from when, and what was skipped. */
-export function CardMailSettings({ state, onState }: { state: State; onState(s: State): void }) {
-  const [report, setReport] = useCardMail(state);
-  const [error, setError] = useState<string | null>(null);
-  const [showSkipped, setShowSkipped] = useState(false);
-  const [last4, setLast4] = useState('');
-  const [bank, setBank] = useState('');
-  if (!report) return null;
-  const accounts = state.accounts.filter(a => a.type === 'credit' && a.currency === 'TWD' && !a.archived);
-
-  async function run(call: Promise<Result>): Promise<boolean> {
-    const r = await call;
-    setError(r.ok ? null : r.error);
-    if (r.ok) {
-      setReport(r.card_mail);
-      await reload(onState); // 收支 is open underneath
-    }
-    return r.ok;
-  }
-  const add = async () => {
-    if (await run(api.addCardNumber(bank || report.banks[0].code, last4.trim()))) setLast4('');
-  };
-  const failed = report.status && report.status !== 'ok' ? mailMessage({ status: report.status }).text : null;
-
-  return (
-    <div className="inline-form card-mail">
-      <span className="field-head">
-        刷卡帶入
-        <HelpTip label="刷卡帶入說明">
-          每 5 分鐘從「郵件」讀刷卡通知，列在「收支」最上面，你確認後才記成支出。目前支援：{report.banks.map(b => b.name).join('、')}。不會更動信件，也不會連網。
-          <b>開始日期</b>
-          這天之前刷的不列出，預設是打開這個功能的當月 1 日。改早之前先確認那些消費沒有用帳單總額記過。最多讀最近 90 天的信。
-          <b>權限</b>
-          需要「系統設定 → 隱私權與安全性 → 完全取用磁碟」，說明見下面的「Apple Mail」。
-        </HelpTip>
-      </span>
-      <div className="form">
-        <label className="check">
-          <input type="checkbox" checked={report.enabled} onChange={e => void run(api.setCardMail(e.target.checked))} />
-          從「郵件」帶入刷卡通知
-        </label>
-      </div>
-      {report.enabled && (
-        <>
-          <p className={`message ${failed ? 'bad' : 'muted small'}`} role="status">
-            {failed ?? (report.read_at ? `上次讀取 ${report.read_at}` : '讀取中…')}
-          </p>
-          {report.cards.length > 0 && (
-            <div className="table card-mail-t">
-              <div className="thead">
-                <span>卡號後 4 碼</span>
-                <span>記到</span>
-                <span>開始日期</span>
-              </div>
-              {report.cards.map(c => (
-                <div key={`${c.bank}-${c.last4}`} className="trow">
-                  <span>
-                    {c.bank_name} <span className="num">{c.last4}</span>
-                  </span>
-                  <select
-                    aria-label={`${c.bank_name} ${c.last4} 記到哪個帳戶`}
-                    value={c.ignored ? 'ignore' : accounts.some(a => a.id === c.account_id) ? String(c.account_id) : ''}
-                    onChange={e => {
-                      const v = e.target.value;
-                      void run(api.saveCardNumber(c.bank, c.last4, v && v !== 'ignore' ? Number(v) : null, null, v === 'ignore'));
-                    }}
-                  >
-                    <option value="">選信用卡帳戶</option>
-                    {accounts.map(a => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                    <option value="ignore">不帶入</option>
-                  </select>
-                  <input
-                    key={c.start}
-                    type="date"
-                    aria-label={`${c.bank_name} ${c.last4} 開始日期`}
-                    defaultValue={c.start}
-                    onBlur={async e => {
-                      const input = e.target;
-                      if (input.value === c.start) return;
-                      if (!input.value || !(await run(api.saveCardNumber(c.bank, c.last4, c.account_id, input.value, c.ignored)))) input.value = c.start;
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="card-mail-add">
-            {report.banks.length > 1 && (
-              <select aria-label="銀行" value={bank || report.banks[0].code} onChange={e => setBank(e.target.value)}>
-                {report.banks.map(b => (
-                  <option key={b.code} value={b.code}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <input
-              className="num"
-              value={last4}
-              inputMode="numeric"
-              maxLength={4}
-              placeholder="＋ 卡號後 4 碼"
-              aria-label="新增卡號後 4 碼"
-              onChange={e => setLast4(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && void add()}
-            />
-            {last4.trim() && (
-              <button type="button" className="quiet" onClick={() => void add()}>
-                新增
-              </button>
-            )}
-          </div>
-          {report.skipped.length > 0 && (
-            <button type="button" className="quiet" aria-expanded={showSkipped} onClick={() => setShowSkipped(!showSkipped)}>
-              {showSkipped ? '▾' : '▸'} 已略過 {report.skipped.length} 筆
-            </button>
-          )}
-          {showSkipped && report.skipped.length > 0 && (
-            <div className="table skipped-t">
-              {report.skipped.map(i => (
-                <div key={i.id} className="trow">
-                  <span className="num muted">{`${Number(i.date.slice(5, 7))}/${Number(i.date.slice(8))}`}</span>
-                  <span className="ellipsis">{i.name}</span>
-                  <Money className="num r" value={i.amount} />
-                  <button type="button" className="quiet" aria-label={`復原 ${i.name}`} onClick={() => void run(api.restoreCardCharges([i.id]))}>
-                    復原
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-      {error && <p className="message bad">{error}</p>}
-    </div>
   );
 }

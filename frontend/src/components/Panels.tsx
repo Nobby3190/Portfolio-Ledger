@@ -1,15 +1,13 @@
 import { type CSSProperties, type ReactNode, type RefObject, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import { checkMail, MAIL_KINDS, mailMessage } from '../lib/appleMail';
 import { accountIcon, autoTone, CATEGORY_COLORS, categoryIcon, Icon, IconBadge, type IconName } from '../lib/icons';
 import { categoryTree } from '../lib/categories';
 import { parseHex } from '../lib/color';
 import { accountColor, INSTITUTIONS, type Institution, type InstitutionKind, institutionOf, SWATCHES } from '../lib/institutions';
 import { useReducedMotion } from '../lib/motion';
 import { Money } from '../lib/privacy';
-import { CardMailSettings } from './CardInbox';
 import { fieldsChanged } from '../lib/unsaved';
-import type { AccountGroup, AccountInput, AccountRow, AppleMail, Category, GroupInput, Settings, State } from '../types';
+import type { AccountGroup, AccountInput, AccountRow, Category, GroupInput, Settings, State } from '../types';
 
 // Open sheets, bottom to top. They can stack (管理分類 over 記一筆): only the top one takes input.
 interface OpenSheet {
@@ -360,6 +358,7 @@ export function AccountsPanel({ state, onState, onClose }: { state: State; onSta
             types={state.account_types}
             currencies={state.currencies}
             payers={state.accounts.filter(x => !x.archived && !DEBT_TYPES.includes(x.type))}
+            defaults={state.settings}
             error={error}
             onSave={async a => done(await api.saveAccount(a))}
             onCancel={() => go({ step: 'list' })}
@@ -689,6 +688,7 @@ function AccountForm(props: {
   types: Record<string, string>;
   currencies: Record<string, string>;
   payers: AccountRow[]; // accounts a card's bill can be paid from
+  defaults: Pick<Settings, 'fee_discount' | 'fee_min'>; // used while a broker's own are empty
   error: string | null;
   onSave(a: AccountInput): void;
   onCancel(): void;
@@ -761,11 +761,11 @@ function AccountForm(props: {
           <div className="field-row two">
             <label>
               手續費折扣
-              <input value={a.fee_discount ?? ''} placeholder="用預設" inputMode="decimal" onChange={e => set({ fee_discount: e.target.value })} />
+              <input value={a.fee_discount ?? ''} placeholder={`預設 ${props.defaults.fee_discount}`} inputMode="decimal" onChange={e => set({ fee_discount: e.target.value })} />
             </label>
             <label>
               最低手續費
-              <input value={a.fee_min ?? ''} placeholder="用預設" inputMode="decimal" onChange={e => set({ fee_min: e.target.value })} />
+              <input value={a.fee_min ?? ''} placeholder={`預設 ${props.defaults.fee_min}`} inputMode="decimal" onChange={e => set({ fee_min: e.target.value })} />
             </label>
           </div>
         </>
@@ -880,115 +880,6 @@ function AccountForm(props: {
         )}
       </div>
     </form>
-  );
-}
-
-export function SettingsPanel({ state, onState, onClose }: { state: State; onState(s: State): void; onClose(): void }) {
-  const [s, setS] = useState<Settings>(state.settings);
-  const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
-
-  async function save(patch: Partial<Settings>) {
-    const next = { ...s, ...patch };
-    setS(next);
-    const r = await api.saveSettings(patch);
-    if (!r.ok) return setMsg({ text: r.error, bad: true });
-    setMsg({ text: '已儲存' });
-    onState(r.state);
-  }
-
-  async function run(fn: () => Promise<{ ok: true; path: string } | { ok: false; error: string }>, done: string) {
-    const r = await fn();
-    setMsg(r.ok ? { text: `${done}：${r.path}` } : { text: r.error, bad: true });
-  }
-
-  return (
-    <Sheet title="設定" onClose={onClose}>
-      <form className="form" onSubmit={e => e.preventDefault()}>
-        <label>
-          台股手續費折扣
-          <input
-            defaultValue={s.fee_discount}
-            inputMode="decimal"
-            onBlur={e => e.target.value !== s.fee_discount && save({ fee_discount: e.target.value })}
-          />
-          <small className="muted">0.6 代表六折；帳戶可以各自設定</small>
-        </label>
-        <label>
-          最低手續費
-          <input defaultValue={s.fee_min} inputMode="decimal" onBlur={e => e.target.value !== s.fee_min && save({ fee_min: e.target.value })} />
-        </label>
-        <label>
-          漲跌顏色
-          <select value={s.up_color} onChange={e => save({ up_color: e.target.value as Settings['up_color'] })}>
-            <option value="red">漲紅跌綠</option>
-            <option value="green">漲綠跌紅</option>
-          </select>
-        </label>
-        <label>
-          外幣換算台幣用
-          <select
-            value={s.fx_source}
-            onChange={async e => {
-              await save({ fx_source: e.target.value as Settings['fx_source'] });
-              await api.refresh(); // fetch the chosen rates now
-            }}
-          >
-            <option value="cathay">國泰世華 即期買進（跟國泰 App 一樣）</option>
-            <option value="market">市場中間價（Yahoo）</option>
-          </select>
-          <small className="muted">銀行買進價是現在把外幣換回台幣實際拿到的價格；換外幣時沒填匯率，會用國泰的即期賣出價</small>
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={s.card_month === 'statement'} onChange={e => save({ card_month: e.target.checked ? 'statement' : 'date' })} />
-          信用卡支出依帳單月份計
-          <HelpTip label="帳單月份說明">
-            有設結帳日的信用卡，結帳日之後刷的算進下個月的收支和預算（例如結帳日 29 號，10/30 刷的算 11 月）。交易日期照實記，帳單金額、帳戶餘額不受影響。沒設結帳日的卡照刷卡日算。
-          </HelpTip>
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={s.privacy_lock !== '0'} onChange={e => save({ privacy_lock: e.target.checked ? '1' : '0' })} />
-          開啟時隱藏金額
-          <HelpTip label="隱藏金額說明">
-            每次開啟都先隱藏金額，按「顯示金額」（⌘⇧H）要用 Touch ID 或 Mac 的登入密碼。切到別的 app 超過 1 分鐘、縮到 Dock、螢幕鎖定或睡眠時會再隱藏。這只是防旁人看到畫面，資料庫本身沒有加密。
-          </HelpTip>
-        </label>
-      </form>
-      <div className="actions">
-        <button type="button" className="chip" onClick={() => run(api.exportCsv, '已匯出')}>
-          匯出交易 CSV
-        </button>
-        <button type="button" className="chip" onClick={() => run(api.backup, '已備份')}>
-          備份資料庫
-        </button>
-      </div>
-      <div className="actions">
-        <button
-          type="button"
-          className="chip"
-          onClick={async () => {
-            const r = await api.copyHoldings();
-            setMsg(r.ok ? { text: `已複製：${r.text}` } : { text: r.error, bad: true });
-          }}
-        >
-          複製持倉（給 ai-berkshire）
-        </button>
-        <button type="button" className="chip" onClick={() => run(api.exportHoldingsMd, '已存成檔案')}>
-          持倉存成 Markdown
-        </button>
-        <span className="muted tiny">複製的是一行 /portfolio-review 指令，貼到 Claude Code 的 ai-berkshire 資料夾執行</span>
-      </div>
-      <CardMailSettings state={state} onState={onState} />
-      <AppleMailCheck />
-      <AlertSettings onSaved={ok => setMsg(ok === true ? { text: '已儲存' } : { text: ok, bad: true })} />
-      <AdviceThresholds
-        onSaved={async ok => {
-          setMsg(ok === true ? { text: '已儲存' } : { text: ok, bad: true });
-          const r = await api.state();
-          if (r.ok) onState(r.state); // the 健檢 card refetches on a new state
-        }}
-      />
-      {msg && <p className={`message ${msg.bad ? 'bad' : 'muted'}`}>{msg.text}</p>}
-    </Sheet>
   );
 }
 
@@ -1266,186 +1157,5 @@ function CategoryMenu({ c, first, last, blocked, onDone }: { c: Category; first:
         </span>
       )}
     </span>
-  );
-}
-
-const THRESHOLDS: [string, string, string][] = [
-  ['fund_min_months', '緊急預備金至少', '個月支出'],
-  ['fund_max_months', '現金超過就提醒', '個月支出'],
-  ['drift_pct', '配置偏離超過', '個百分點'],
-  ['stock_note_pct', '單一個股佔投資超過（提醒）', '%'],
-  ['stock_warn_pct', '單一個股佔投資超過（警示）', '%'],
-  ['loan_note_pct', '貸款月付佔收入超過（提醒）', '%'],
-  ['loan_warn_pct', '貸款月付佔收入超過（警示）', '%'],
-  ['savings_min_pct', '儲蓄率低於', '%'],
-  ['deposit_days', '定存到期前', '天提醒'],
-  ['near_years', '幾年內要用的錢該放現金', '年'],
-  ['fx_pct', '外幣資產佔總資產超過', '%'],
-  ['market_pct', '單一市場佔投資超過', '%'],
-  ['broker_pct', '單一券商佔投資超過', '%'],
-];
-
-/** Apple Mail: whether the app can read 國泰世華's card mail. Reads only when asked. */
-function AppleMailCheck() {
-  const [busy, setBusy] = useState(false);
-  const [mail, setMail] = useState<AppleMail | null>(null);
-
-  async function check() {
-    setBusy(true);
-    setMail(null);
-    try {
-      setMail(await checkMail(api.checkAppleMail));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const message = mail && mailMessage(mail);
-  return (
-    <div className="inline-form">
-      <div className="mail-head">
-        <span className="field-head">
-          Apple Mail
-          <HelpTip label="Apple Mail 說明">
-            看看帳本能不能讀到「郵件」裡國泰世華的消費彙整通知和信用卡電子帳單。只算封數和日期，不會記帳，也不會更動任何信件。
-            <b>權限</b>
-            需要「系統設定 → 隱私權與安全性 → 完全取用磁碟」。這個權限不只郵件：依系統的說明，帳本可以讀取、更改、刪除和輸出這台 Mac 上的所有資料，包含其他帳號的。帳本只讀郵件；不需要時可以在同一個地方關掉。
-            <b>內文</b>
-            「不完整」是「郵件」還沒把整封信下載到這台 Mac，打開那封信通常就會下載。「缺檔」是找不到那封信的檔案。
-          </HelpTip>
-        </span>
-        <button type="button" className="chip" disabled={busy} onClick={() => void check()}>
-          {busy ? '檢查中…' : '檢查'}
-        </button>
-      </div>
-      <div role="status">
-        {message && <p className={`message ${message.bad ? 'bad' : 'muted'}`}>{message.text}</p>}
-        {mail?.status === 'ok' && (
-          <div className="table mail-t">
-            <div className="thead">
-              <span>信件</span>
-              <span>封數</span>
-              <span>最新</span>
-              <span>完整</span>
-              <span>不完整</span>
-              <span>缺檔</span>
-            </div>
-            {mail.groups.map(g => (
-              <div key={g.key} className="trow">
-                <span>{MAIL_KINDS[g.key]}</span>
-                <span className="r num">{g.count}</span>
-                <span className="r num">{g.latest ?? '—'}</span>
-                <span className="r num">{g.full}</span>
-                <span className="r num">{g.partial}</span>
-                <span className="r num">{g.missing}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** 提醒 thresholds (DESIGN.md v1.4, 信用卡自動扣繳, 匯率異動) and the 系統通知 switch, collapsed by default. */
-function AlertSettings({ onSaved }: { onSaved(ok: true | string): void }) {
-  const [open, setOpen] = useState(false);
-  const [values, setValues] = useState<{ day_pct: string; week_pct: string; watchlist: boolean; card_days: string; fx_pct: string; notify: boolean } | null>(null);
-  useEffect(() => {
-    if (!open || values) return;
-    void api.alerts().then(r => r.ok && setValues(r.alerts.settings));
-  }, [open, values]);
-
-  async function save(next: Partial<{ day_pct: string; week_pct: string; watchlist: boolean; card_days: string; fx_pct: string; notify: boolean }>) {
-    const r = await api.saveAlertSettings(next);
-    if (r.ok) setValues(r.alerts.settings);
-    onSaved(r.ok ? true : r.error);
-  }
-
-  return (
-    <div className="inline-form">
-      <button type="button" className="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? '▾' : '▸'} 提醒
-      </button>
-      {open && values && (
-        <form className="form thresholds" onSubmit={e => e.preventDefault()}>
-          <label>
-            單日漲跌超過
-            <span className="unit-input">
-              <input className="num" inputMode="decimal" defaultValue={values.day_pct} onBlur={e => e.target.value !== values.day_pct && void save({ day_pct: e.target.value })} />
-              <span className="muted">%</span>
-            </span>
-          </label>
-          <label>
-            一週漲跌超過
-            <span className="unit-input">
-              <input className="num" inputMode="decimal" defaultValue={values.week_pct} onBlur={e => e.target.value !== values.week_pct && void save({ week_pct: e.target.value })} />
-              <span className="muted">%</span>
-            </span>
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={values.watchlist} onChange={e => void save({ watchlist: e.target.checked })} />
-            自選股也提醒
-          </label>
-          <label>
-            卡費提前
-            <span className="unit-input">
-              <input className="num" inputMode="numeric" defaultValue={values.card_days} onBlur={e => e.target.value !== values.card_days && void save({ card_days: e.target.value })} />
-              <span className="muted">天</span>
-            </span>
-          </label>
-          <label>
-            匯率單日漲跌超過
-            <span className="unit-input">
-              <input className="num" inputMode="decimal" defaultValue={values.fx_pct} onBlur={e => e.target.value !== values.fx_pct && void save({ fx_pct: e.target.value })} />
-              <span className="muted">%</span>
-            </span>
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={values.notify} onChange={e => void save({ notify: e.target.checked })} />
-            有新提醒時跳系統通知
-          </label>
-        </form>
-      )}
-    </div>
-  );
-}
-
-/** 健檢 thresholds, collapsed by default. */
-function AdviceThresholds({ onSaved }: { onSaved(ok: true | string): void }) {
-  const [open, setOpen] = useState(false);
-  const [values, setValues] = useState<Record<string, string> | null>(null);
-  useEffect(() => {
-    if (!open || values) return;
-    void api.advice().then(r => r.ok && setValues(r.advice.thresholds));
-  }, [open, values]);
-
-  async function save(k: string, v: string) {
-    if (!values || values[k] === v) return;
-    const next = { ...values, [k]: v };
-    const r = await api.saveAdviceThresholds(next);
-    if (r.ok) setValues(r.advice.thresholds);
-    onSaved(r.ok ? true : r.error);
-  }
-
-  return (
-    <div className="inline-form">
-      <button type="button" className="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? '▾' : '▸'} 健檢門檻
-      </button>
-      {open && values && (
-        <form className="form thresholds" onSubmit={e => e.preventDefault()}>
-          {THRESHOLDS.map(([k, label, unit]) => (
-            <label key={k}>
-              {label}
-              <span className="unit-input">
-                <input className="num" inputMode="decimal" defaultValue={values[k]} onBlur={e => void save(k, e.target.value)} />
-                <span className="muted">{unit}</span>
-              </span>
-            </label>
-          ))}
-        </form>
-      )}
-    </div>
   );
 }

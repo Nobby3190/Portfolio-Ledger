@@ -85,7 +85,7 @@ function AlertsBody({ data, take }: { data: AlertsData; take(r: AlertsRes): void
         ))}
       </ul>
       <footer className="advice-foot">
-        <span className="muted tiny">依收盤價、你寫的投資筆記和信用卡帳單，門檻在設定裡改</span>
+        <span className="muted tiny">依收盤價、你寫的投資筆記和信用卡帳單，條件在「設定 → 進階」改</span>
       </footer>
     </div>
   );

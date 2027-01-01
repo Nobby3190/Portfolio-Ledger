@@ -88,7 +88,7 @@ function AdviceBody({ data }: { data: AdviceData }) {
             {showOk ? '收起正常項目' : `另有 ${ok.length} 項正常`}
           </button>
         )}
-        <span className="muted tiny">依你的帳本資料做的規則檢查，不是個股推薦；門檻在設定裡改</span>
+        <span className="muted tiny">依你的帳本資料做的規則檢查，不是個股推薦</span>
       </footer>
     </div>
   );
