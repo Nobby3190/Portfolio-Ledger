@@ -1,6 +1,6 @@
 // Typed access to the Python side (pywebview js_api, see src/portfolio_ledger/api.py).
 import type {
-  AccountInput, Advice, Alerts, Dividends, Fundamentals, Note, NoteInput, WatchRow, GroupInput, LifePlanInput, MonthReport, Plan, PlanParams, Preview, RecurringFreq,
+  AccountInput, Advice, Alerts, AppleMail, CardMail, CardPick, Dividends, Fundamentals, Note, NoteInput, WatchRow, GroupInput, LifePlanInput, MonthReport, Plan, PlanParams, Preview, RecurringFreq,
   RecurringInput, RecurringRule, Settings, State, TxFields, YearReport,
 } from './types';
 
@@ -57,6 +57,15 @@ interface PyApi {
   dismiss_alert(key: string): Promise<Res<{ alerts: Alerts }>>;
   save_alert_settings(values: Partial<Record<'day_pct' | 'week_pct' | 'watchlist' | 'card_days' | 'fx_pct' | 'notify', string | boolean>>): Promise<Res<{ alerts: Alerts }>>;
   refresh(): Promise<Res<object>>;
+  check_apple_mail(): Promise<Res<{ mail: AppleMail }>>;
+  get_card_mail(): Promise<Res<{ card_mail: CardMail }>>;
+  set_card_mail(on: boolean): Promise<Res<{ card_mail: CardMail }>>;
+  save_card_number(bank: string, last4: string, accountId: number | null, start: string | null, ignored: boolean): Promise<Res<{ card_mail: CardMail }>>;
+  add_card_number(bank: string, last4: string): Promise<Res<{ card_mail: CardMail }>>;
+  record_card_charges(items: CardPick[]): Promise<Res<{ recorded: number; state: State; card_mail: CardMail }>>;
+  skip_card_charges(ids: number[]): Promise<Res<{ changed: number; card_mail: CardMail }>>;
+  restore_card_charges(ids: number[]): Promise<Res<{ changed: number; card_mail: CardMail }>>;
+  dismiss_card_mail_problems(status: string, refs: string[]): Promise<Res<{ card_mail: CardMail }>>;
   export_csv(): Promise<Res<{ path: string }>>;
   backup(): Promise<Res<{ path: string }>>;
 }
@@ -136,6 +145,17 @@ export const api = {
   saveAlertSettings: async (values: Partial<Record<'day_pct' | 'week_pct' | 'watchlist' | 'card_days' | 'fx_pct' | 'notify', string | boolean>>) =>
     (await py()).save_alert_settings(values),
   refresh: async () => (await py()).refresh(),
+  checkAppleMail: async () => (await py()).check_apple_mail(),
+  cardMail: async () => (await py()).get_card_mail(),
+  setCardMail: async (on: boolean) => (await py()).set_card_mail(on),
+  /** start: null keeps what it was. */
+  saveCardNumber: async (bank: string, last4: string, accountId: number | null, start: string | null = null, ignored = false) =>
+    (await py()).save_card_number(bank, last4, accountId, start, ignored),
+  addCardNumber: async (bank: string, last4: string) => (await py()).add_card_number(bank, last4),
+  recordCardCharges: async (items: CardPick[]) => (await py()).record_card_charges(items),
+  skipCardCharges: async (ids: number[]) => (await py()).skip_card_charges(ids),
+  restoreCardCharges: async (ids: number[]) => (await py()).restore_card_charges(ids),
+  dismissCardMailProblems: async (status: string, refs: string[]) => (await py()).dismiss_card_mail_problems(status, refs),
   exportCsv: async () => (await py()).export_csv(),
   backup: async () => (await py()).backup(),
 };

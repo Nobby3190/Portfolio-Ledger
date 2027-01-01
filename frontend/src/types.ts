@@ -634,3 +634,41 @@ export interface GroupInput {
   currencies: string[];
   color?: string;
 }
+
+/** 設定 → Apple Mail → 檢查 (providers/apple_mail.py): counts only. */
+export type AppleMail =
+  | { status: 'ok'; days: number; groups: { key: 'notice' | 'bill'; count: number; latest: string | null; full: number; partial: number; missing: number }[] }
+  | { status: 'denied' | 'not_found' | 'failed' };
+
+/** 刷卡帶入 (services/card_inbox.py): a card charge from a bank's notice, waiting to be recorded. */
+export interface CardItem {
+  id: number;
+  date: string;
+  name: string;
+  account: string;
+  account_id: number;
+  amount: string;
+  category_id: number | null; // guessed from earlier entries
+  blocked: string | null; // why it can't be recorded from here
+  tags: { text: string; warn: boolean }[]; // warn: it may be recorded already
+  checked: boolean;
+}
+
+/** One to record: account_id as it was on screen, so that a card moved meanwhile isn't recorded elsewhere. */
+export interface CardPick {
+  id: number;
+  category_id: number;
+  account_id: number;
+}
+
+export interface CardMail {
+  enabled: boolean;
+  status: 'ok' | 'denied' | 'not_found' | 'failed' | null; // null: not read yet
+  read_at: string | null;
+  banks: { code: string; name: string }[];
+  items: CardItem[];
+  skipped: CardItem[];
+  unlinked: { bank: string; last4: string; count: number }[];
+  problems: { bank: string; bank_name: string; status: 'unreadable' | 'partial' | 'failed'; days: string[]; refs: string[] }[]; // refs: the mails meant, for 知道了
+  cards: { bank: string; bank_name: string; last4: string; account_id: number | null; start: string; ignored: boolean }[];
+}

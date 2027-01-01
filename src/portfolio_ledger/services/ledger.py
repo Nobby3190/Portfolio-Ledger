@@ -165,6 +165,7 @@ class Ledger:
         self._lock = threading.RLock()
         self._us_misses: dict[str, str] = {}  # symbols Yahoo didn't know, so typing doesn't refetch them
         self.status: dict[str, Any] = {"refreshed_at": None, "errors": [], "running": False}
+        self.mail: dict[str, Any] = {"status": None, "at": None, "looked": 0.0, "waiting": set()}  # the last read of the card mail (card_inbox)
         self._filled: set[tuple[str, str]] = set()  # 定額 gaps fetched from Yahoo since the last refresh
         self._final: set[tuple[str, str]] = set()  # foreign (symbol, day) closes fetched after that day's close
         self._valued: tuple[tuple[int, Date], dict[str, Any]] | None = None  # the last _valuation, by db version
@@ -1392,35 +1393,37 @@ class Ledger:
                 raise EntryError("記一筆請用 買、賣、息、配股、拆、存、提、支出、收入、轉 開頭")
             skip = self._edit_ids(edit_id)
             draft = self.build(cmd, edit_id)
-            if draft.new_category:
-                new_id = repo.add_category(self.db, draft.new_category, "expense" if cmd.action == "repay" else cmd.action)
+            with self.db.write(now=True):  # all of it or nothing, also when another copy of the app is writing
+                if draft.new_category:
+                    new_id = repo.add_category(self.db, draft.new_category, "expense" if cmd.action == "repay" else cmd.action)
+                    for t in draft.txs:
+                        if t.kind in CATEGORY_KINDS and t.category_id is None:
+                            t.category_id = new_id
+                if recurring_id is None and edit_id is not None:
+                    old = repo.get_tx(self.db, edit_id)
+                    recurring_id = old.recurring_id if old else None  # an edited posting stays marked as recurring
+                    t = draft.tx
+                    if (old and recurring_id in recurring.dca_rules(self) and len(draft.txs) == 1 and t.kind == "buy"
+                            and t.note == DCA_NOTE and (t.qty, t.price) != (old.qty, old.price)):
+                        t.note = DCA_CONFIRMED  # corrected to the broker's fill: no longer the close-price estimate
                 for t in draft.txs:
-                    if t.kind in CATEGORY_KINDS and t.category_id is None:
-                        t.category_id = new_id
-            if recurring_id is None and edit_id is not None:
-                old = repo.get_tx(self.db, edit_id)
-                recurring_id = old.recurring_id if old else None  # an edited posting stays marked as recurring
-                t = draft.tx
-                if (old and recurring_id in recurring.dca_rules(self) and len(draft.txs) == 1 and t.kind == "buy"
-                        and t.note == DCA_NOTE and (t.qty, t.price) != (old.qty, old.price)):
-                    t.note = DCA_CONFIRMED  # corrected to the broker's fill: no longer the close-price estimate
-            for t in draft.txs:
-                t.recurring_id = recurring_id
-            if len(draft.txs) == 1 and draft.tx.id is not None:
-                tx_id = repo.save_tx(self.db, draft.tx)  # plain edit keeps its id (and same-day order)
-            else:
-                tx_id = repo.replace_txs(self.db, sorted(skip), draft.txs)[0]
-            self._rebase()
-            self.snapshot()
-            return tx_id
+                    t.recurring_id = recurring_id
+                if len(draft.txs) == 1 and draft.tx.id is not None:
+                    tx_id = repo.save_tx(self.db, draft.tx)  # plain edit keeps its id (and same-day order)
+                else:
+                    tx_id = repo.replace_txs(self.db, sorted(skip), draft.txs)[0]
+                self._rebase()
+                self.snapshot()
+                return tx_id
 
     def delete(self, tx_id: int) -> None:
         with self._lock:
             ids = self._edit_ids(tx_id)
             self._check([], ids)
-            repo.replace_txs(self.db, sorted(ids), [])
-            self._rebase()
-            self.snapshot()
+            with self.db.write(now=True):
+                repo.replace_txs(self.db, sorted(ids), [])
+                self._rebase()
+                self.snapshot()
 
     def tx_line(self, tx_id: int) -> str:
         """The command line that recreates a stored transaction, for editing in place."""

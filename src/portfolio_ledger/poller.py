@@ -1,4 +1,4 @@
-"""Background quote refresh: once at launch, then after each market's daily close.
+"""Background quote refresh (and, on a thread of its own, reading the card mail every 5 minutes): once at launch, then after each market's daily close.
 
 TW closes are published after 14:30 Taipei time on weekdays; US closes after 06:00
 Taipei time Tuesday–Saturday. Checking once a minute against those boundaries also
@@ -22,6 +22,7 @@ US_READY = time(6, 0)
 RETRY = timedelta(minutes=10)  # after a failure, doubling up to RETRY_MAX
 RETRY_MAX = timedelta(hours=1)
 STALE_RETRY = timedelta(minutes=30)  # today's closes not published yet
+MAIL_EVERY = 300  # seconds
 log = logging.getLogger(__name__)
 
 
@@ -39,11 +40,14 @@ def last_boundary(now: datetime, at: time, weekdays: set[int]) -> datetime:
 class Poller:
     def __init__(self, ledger: Ledger, on_update: Callable[[], None],
                  send: Callable[[str, str], None] = notify.send,
-                 backup: Callable[[], object] = lambda: None) -> None:  # fmt: skip
+                 backup: Callable[[], object] = lambda: None,
+                 scan_mail: Callable[[bool], bool] = lambda force: False) -> None:  # fmt: skip
         self.ledger = ledger
         self.on_update = on_update
         self.send = send
         self.backup = backup
+        self.scan_mail = scan_mail  # card_inbox.scan: whether there is something new to show
+        self._wake_mail = threading.Event()
         self._wake = threading.Event()
         self._force = False
         self._last_tw: datetime | None = None
@@ -54,10 +58,25 @@ class Poller:
 
     def start(self) -> None:
         threading.Thread(target=self._run, name="poller", daemon=True).start()
+        threading.Thread(target=self._run_mail, name="card-mail", daemon=True).start()  # slow mail must not hold up quotes
 
     def refresh_now(self) -> None:
         self._force = True
         self._wake.set()
+
+    def scan_mail_now(self) -> None:
+        self._wake_mail.set()
+
+    def _run_mail(self) -> None:
+        force = False
+        while True:
+            try:
+                if self.scan_mail(force):
+                    self.on_update()
+            except Exception as e:  # the name only: its text may quote a mail
+                log.error("reading card mail failed: %s", type(e).__name__)
+            force = self._wake_mail.wait(MAIL_EVERY)
+            self._wake_mail.clear()
 
     def refresh_due(self, now: datetime) -> bool:
         """Refreshes whatever is due at `now`; False when nothing is."""

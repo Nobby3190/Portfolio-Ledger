@@ -1,12 +1,14 @@
 import { type CSSProperties, type ReactNode, type RefObject, createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { checkMail, MAIL_KINDS, mailMessage } from '../lib/appleMail';
 import { accountIcon, autoTone, CATEGORY_COLORS, categoryIcon, Icon, IconBadge, type IconName } from '../lib/icons';
 import { categoryTree } from '../lib/categories';
 import { accountColor, INSTITUTIONS, type Institution, type InstitutionKind, institutionOf, SWATCHES } from '../lib/institutions';
 import { useReducedMotion } from '../lib/motion';
 import { Money } from '../lib/privacy';
+import { CardMailSettings } from './CardInbox';
 import { fieldsChanged } from '../lib/unsaved';
-import type { AccountGroup, AccountInput, AccountRow, Category, GroupInput, Settings, State } from '../types';
+import type { AccountGroup, AccountInput, AccountRow, AppleMail, Category, GroupInput, Settings, State } from '../types';
 
 // Open sheets, bottom to top. They can stack (管理分類 over 記一筆): only the top one takes input.
 interface OpenSheet {
@@ -974,6 +976,8 @@ export function SettingsPanel({ state, onState, onClose }: { state: State; onSta
         </button>
         <span className="muted tiny">複製的是一行 /portfolio-review 指令，貼到 Claude Code 的 ai-berkshire 資料夾執行</span>
       </div>
+      <CardMailSettings state={state} onState={onState} />
+      <AppleMailCheck />
       <AlertSettings onSaved={ok => setMsg(ok === true ? { text: '已儲存' } : { text: ok, bad: true })} />
       <AdviceThresholds
         onSaved={async ok => {
@@ -1230,6 +1234,68 @@ const THRESHOLDS: [string, string, string][] = [
   ['market_pct', '單一市場佔投資超過', '%'],
   ['broker_pct', '單一券商佔投資超過', '%'],
 ];
+
+/** Apple Mail: whether the app can read 國泰世華's card mail. Reads only when asked. */
+function AppleMailCheck() {
+  const [busy, setBusy] = useState(false);
+  const [mail, setMail] = useState<AppleMail | null>(null);
+
+  async function check() {
+    setBusy(true);
+    setMail(null);
+    try {
+      setMail(await checkMail(api.checkAppleMail));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const message = mail && mailMessage(mail);
+  return (
+    <div className="inline-form">
+      <div className="mail-head">
+        <span className="field-head">
+          Apple Mail
+          <HelpTip label="Apple Mail 說明">
+            看看帳本能不能讀到「郵件」裡國泰世華的消費彙整通知和信用卡電子帳單。只算封數和日期，不會記帳，也不會更動任何信件。
+            <b>權限</b>
+            需要「系統設定 → 隱私權與安全性 → 完全取用磁碟」。這個權限不只郵件：依系統的說明，帳本可以讀取、更改、刪除和輸出這台 Mac 上的所有資料，包含其他帳號的。帳本只讀郵件；不需要時可以在同一個地方關掉。
+            <b>內文</b>
+            「不完整」是「郵件」還沒把整封信下載到這台 Mac，打開那封信通常就會下載。「缺檔」是找不到那封信的檔案。
+          </HelpTip>
+        </span>
+        <button type="button" className="chip" disabled={busy} onClick={() => void check()}>
+          {busy ? '檢查中…' : '檢查'}
+        </button>
+      </div>
+      <div role="status">
+        {message && <p className={`message ${message.bad ? 'bad' : 'muted'}`}>{message.text}</p>}
+        {mail?.status === 'ok' && (
+          <div className="table mail-t">
+            <div className="thead">
+              <span>信件</span>
+              <span>封數</span>
+              <span>最新</span>
+              <span>完整</span>
+              <span>不完整</span>
+              <span>缺檔</span>
+            </div>
+            {mail.groups.map(g => (
+              <div key={g.key} className="trow">
+                <span>{MAIL_KINDS[g.key]}</span>
+                <span className="r num">{g.count}</span>
+                <span className="r num">{g.latest ?? '—'}</span>
+                <span className="r num">{g.full}</span>
+                <span className="r num">{g.partial}</span>
+                <span className="r num">{g.missing}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** 提醒 thresholds (DESIGN.md v1.4, 信用卡自動扣繳, 匯率異動) and the 系統通知 switch, collapsed by default. */
 function AlertSettings({ onSaved }: { onSaved(ok: true | string): void }) {

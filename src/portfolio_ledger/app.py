@@ -16,7 +16,7 @@ from .api import Api
 from .background import keep_running
 from .db import APP_DIR, backup_app_db, open_app_db
 from .poller import Poller
-from .services import recurring
+from .services import card_inbox, recurring
 from .services.ledger import Ledger
 from .unlock import watch_lock
 
@@ -64,8 +64,8 @@ def main() -> None:
         log.exception("recurring entries failed")
     windows: list[webview.Window] = []
     reload_page = Notifier(windows)
-    poller = Poller(ledger, reload_page, backup=backup_app_db)
-    api = Api(ledger, poller.refresh_now)
+    poller = Poller(ledger, reload_page, backup=backup_app_db, scan_mail=lambda force: card_inbox.scan(ledger, force=force))
+    api = Api(ledger, poller.refresh_now, poller.scan_mail_now)
 
     # LEDGER_DEV_URL=http://localhost:5175 loads the Vite dev server (hot reload) instead of the build.
     url = os.environ.get("LEDGER_DEV_URL") or str(UI / "index.html")

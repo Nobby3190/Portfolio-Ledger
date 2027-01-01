@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 from .db import Db
-from .models import Account, Category, LifePlan, Note, Recurring, Security, Tx
+from .models import Account, CardCharge, CardNumber, Category, LifePlan, Note, Recurring, Security, Tx
 
 
 def _d(v: str | None) -> Decimal | None:
@@ -264,9 +264,11 @@ def txs_in_group(db: Db, group: str) -> list[Tx]:
 def replace_txs(db: Db, remove_ids: list[int], add: list[Tx]) -> list[int]:
     """Delete and insert in one transaction (edits of two-legged transfers). The new rows take over the
     removed ones' ids, the same account's first: ids order a day's rows, so an edit must not move them."""
-    ids = []
-    with db.write() as c:
+    ids: list[int] = []
+    with db.write(now=True) as c:  # now: another copy of the app must not take the next id before it is used here
         free = []  # (id, account) of the removed rows
+        marks = ",".join("?" * len(remove_ids))
+        charges = c.execute(f"SELECT tx_id, id FROM card_charges WHERE tx_id IN ({marks})", remove_ids).fetchall()
         for i in remove_ids:
             free += [(r["id"], r["account_id"]) for r in c.execute("SELECT id, account_id FROM transactions WHERE id = ?", (i,))]
             c.execute("DELETE FROM transactions WHERE id = ?", (i,))
@@ -276,11 +278,17 @@ def replace_txs(db: Db, remove_ids: list[int], add: list[Tx]) -> list[int]:
             if same:
                 free.remove(same)
             reuse.append(same[0] if same else None)
-        for t, old_id in zip(add, reuse):
-            if old_id is None and free:
-                old_id = free.pop(0)[0]
-            cur = c.execute(f"INSERT INTO transactions (id, {_TX_COLS}) VALUES (?, {_TX_MARKS})", (old_id, *_tx_values(t)))
-            ids.append(int(cur.lastrowid or 0))
+        reuse = [free.pop(0)[0] if old_id is None and free else old_id for old_id in reuse]
+        kept = {i for i in reuse if i is not None}
+        for t, new_id in zip(add, reuse):
+            if new_id is None:  # after every other row, but never an id that one of the next ones takes over
+                new_id = c.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM transactions").fetchone()[0]
+                if new_id in kept:
+                    new_id = max(kept) + 1
+            c.execute(f"INSERT INTO transactions (id, {_TX_COLS}) VALUES (?, {_TX_MARKS})", (new_id, *_tx_values(t)))
+            ids.append(new_id)
+        # Deleting a row lets go of the card charge it came from; an edited one (the same id again) keeps it.
+        c.executemany("UPDATE card_charges SET tx_id = ? WHERE id = ?", [tuple(x) for x in charges if x["tx_id"] in ids])
     return ids
 
 
@@ -693,3 +701,96 @@ def get_setting(db: Db, key: str, default: str) -> str:
 def set_setting(db: Db, key: str, value: str) -> None:
     with db.write() as c:
         c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
+
+
+# ── card mail (刷卡帶入) ───────────────────────────────────────────────────
+
+_CHARGE_COLS = ("bank", "last4", "date", "time", "region", "currency", "amount", "merchant", "category", "refund", "seq", "mail")
+
+
+def _card_charge(r: sqlite3.Row) -> CardCharge:
+    return CardCharge(
+        r["id"], r["bank"], r["last4"], r["date"], r["time"], r["region"], r["currency"], Decimal(r["amount"]), r["merchant"],
+        r["category"], bool(r["refund"]), r["seq"], bool(r["skipped"]), bool(r["recorded"]), r["tx_id"], r["mail"],
+        frozenset((r["sources"] or "").split(",")) - {""},
+    )  # fmt: skip
+
+
+def list_card_mails(db: Db) -> dict[str, sqlite3.Row]:
+    return {r["ref"]: r for r in db.query("SELECT * FROM card_mails")}
+
+
+def save_card_mail(
+    db: Db, ref: str, bank: str, message: str, day: str, status: str, version: int, dismissed: bool, charges: list[tuple] | None, start: str
+) -> None:
+    """A mail that was looked at. charges (tuples of _CHARGE_COLS): all it has, in place of what it had when read before;
+    None when it wasn't read. A charge already there keeps what was done with it; a new card begins at `start`.
+    A copy that can't be read changes nothing once the same parser has read another: looked up here, under the write lock,
+    as another copy of the app may just have done so."""
+    with db.write(now=True) as c:
+        good = "SELECT 1 FROM card_mails WHERE bank = ? AND message = ? AND version = ? AND status = 'ok'"
+        if status == "unreadable" and c.execute(good, (bank, message, version)).fetchone():
+            status, dismissed, charges = "ok", False, None
+        c.execute(
+            "INSERT OR REPLACE INTO card_mails (ref, bank, message, day, status, version, dismissed) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (ref, bank, message, day, status, version, int(dismissed)),
+        )
+        if status == "ok":  # one good copy is enough
+            c.execute(
+                "UPDATE card_mails SET status = 'ok', version = ? WHERE bank = ? AND message = ? AND status = 'unreadable'",
+                (version, bank, message),
+            )
+        if charges is None:
+            return
+        c.execute("DELETE FROM card_sources WHERE message = ? AND charge_id IN (SELECT id FROM card_charges WHERE bank = ?)", (message, bank))
+        for x in charges:
+            c.execute("INSERT INTO card_numbers (bank, last4, start_date) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", (x[0], x[1], start))
+            (row,) = c.execute(
+                f"""INSERT INTO card_charges ({", ".join(_CHARGE_COLS)}) VALUES ({", ".join("?" * len(_CHARGE_COLS))})
+                ON CONFLICT DO UPDATE SET category = excluded.category RETURNING id""", x,
+            ).fetchall()  # fmt: skip
+            c.execute("INSERT INTO card_sources (charge_id, message) VALUES (?, ?)", (row[0], message))
+
+
+def drop_card_mails(db: Db, refs: Iterable[str]) -> None:
+    with db.write() as c:
+        c.executemany("DELETE FROM card_mails WHERE ref = ?", [(r,) for r in refs])
+
+
+def dismiss_card_mails(db: Db, status: str, refs: Iterable[str]) -> None:
+    with db.write() as c:
+        c.executemany("UPDATE card_mails SET dismissed = 1 WHERE ref = ? AND status = ?", [(r, status) for r in refs])
+
+
+def _card_number(r: sqlite3.Row) -> CardNumber:
+    return CardNumber(r["bank"], r["last4"], r["account_id"], r["start_date"], bool(r["ignored"]))
+
+
+def list_card_numbers(db: Db) -> list[CardNumber]:
+    return [_card_number(r) for r in db.query("SELECT * FROM card_numbers ORDER BY bank, last4")]
+
+
+def save_card_number(db: Db, n: CardNumber) -> None:
+    with db.write() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO card_numbers (bank, last4, account_id, start_date, ignored) VALUES (?, ?, ?, ?, ?)",
+            (n.bank, n.last4, n.account_id, n.start_date, int(n.ignored)),
+        )
+
+
+def list_card_charges(db: Db) -> list[CardCharge]:
+    sql = """SELECT c.*, (SELECT group_concat(message) FROM card_sources WHERE charge_id = c.id) AS sources
+        FROM card_charges c ORDER BY date, time, id"""
+    return [_card_charge(r) for r in db.query(sql)]
+
+
+def link_card_charge(db: Db, charge_id: int, tx_id: int) -> None:
+    with db.write() as c:
+        c.execute("UPDATE card_charges SET tx_id = ?, recorded = 1 WHERE id = ?", (tx_id, charge_id))
+
+
+def skip_card_charges(db: Db, ids: Iterable[int], skipped: bool) -> int:
+    """Only those not recorded; how many changed."""
+    with db.write() as c:
+        sql = "UPDATE card_charges SET skipped = ? WHERE id = ? AND skipped != ? AND tx_id IS NULL"
+        return sum(c.execute(sql, (int(skipped), i, int(skipped))).rowcount for i in ids)

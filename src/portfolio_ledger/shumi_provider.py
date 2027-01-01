@@ -5,7 +5,8 @@ opened read-only.
 
 The only amount that leaves this script is this month's change in 總資產, in the panel. Events, which
 pop up on their own, never carry an amount; the stock rows are percentages. Card-bill alerts are not sent,
-but the recurring rules (card autopay included) are announced the day before and once posted.
+but the recurring rules (card autopay included) are announced the day before and once posted, and card charges
+waiting for the user (刷卡帶入) as a number only.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from typing import Any
 from . import repo
 from .db import APP_DIR, MIGRATIONS, Db
 from .models import TW_MARKETS
-from .services import fmt, recurring, tracking
+from .services import card_inbox, fmt, recurring, tracking
 from .services.finance import MARKET_LABELS
 from .services.ledger import Ledger
 from .services.quick import parse
@@ -137,6 +138,8 @@ def build(lg: Ledger) -> dict[str, Any]:
     secs = v["secs"]
 
     events = _recurring_events(lg, v)  # first: Shumi only reads the first 20
+    if waiting := card_inbox.pending_ids(lg):  # the newest one's id: announced again only when another comes in
+        events.append({"id": f"cards:{max(waiting)}", "lead": "Ledger", "text": f"{len(waiting)} 筆刷卡待確認"})
     for a in tracking.alerts_report(lg)["items"]:
         if a["key"].split(":", 1)[0] in STOCK_ALERTS:
             events.append({"id": a["key"], "lead": "Ledger", "text": a["title"]})

@@ -1349,6 +1349,107 @@ button.trow:hover {
   margin-top: 8px;
 }
 
+.mail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mail-t {
+  --cols: minmax(0, 1fr) 36px 92px 36px 48px 36px;
+}
+
+/* 刷卡帶入: 待確認刷卡 on top of 收支, and its settings (CardInbox.tsx) */
+.inbox-t {
+  --cols: 18px 44px minmax(0, 1fr) 150px minmax(84px, auto) auto;
+}
+
+.inbox-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inbox-head .help-pop {
+  left: -8px;
+  right: auto;
+}
+
+.inbox-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.inbox-name .rec-tag {
+  margin-left: 0;
+}
+
+.inbox-shop {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.inbox-line {
+  align-items: baseline;
+}
+
+.inbox-actions {
+  justify-content: flex-end;
+}
+
+.inbox-t select,
+.card-mail-t select,
+.card-mail-t input,
+.card-mail-add select,
+.card-mail-add input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--card-2);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.card-mail-t {
+  --cols: minmax(0, 1fr) minmax(0, 1fr) 136px;
+}
+
+.card-mail-t .thead > span {
+  text-align: left;
+}
+
+.card-mail-add {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.card-mail-add select,
+.card-mail-add input {
+  width: 136px;
+}
+
+.skipped-t {
+  --cols: 44px minmax(0, 1fr) auto auto;
+}
+
+@media (max-width: 760px) {
+  /* the category goes under the shop's name */
+  .inbox-t {
+    --cols: 18px 44px minmax(0, 1fr) auto auto;
+  }
+  .inbox-t .trow > :nth-child(4) {
+    grid-area: 2 / 3;
+    margin-top: 6px;
+  }
+}
+
 .deposit-t {
   --cols: minmax(0, 1fr) auto 140px;
 }

@@ -43,13 +43,17 @@ class Db:
                 self.conn.executescript(f"BEGIN;\n{f.read_text()}\nPRAGMA user_version = {version};\nCOMMIT;")
 
     @contextmanager
-    def write(self) -> Iterator[sqlite3.Connection]:
+    def write(self, now: bool = False) -> Iterator[sqlite3.Connection]:
         """A transaction: commits on success, rolls back on any exception. Blocks nest: only the outermost
-        one commits or rolls back, so several repo writes can be saved together."""
+        one commits or rolls back, so several repo writes can be saved together.
+        now: take SQLite's write lock here, not at the first change, so that nothing read inside can be changed by
+        another copy of the app before it is written. Waits for that one up to 5 seconds, then sqlite3.OperationalError."""
         with self.lock:
             self.version += 1  # also before: a read inside the transaction already sees its changes
             self._depth += 1
             try:
+                if now and not self.conn.in_transaction:
+                    self.conn.execute("BEGIN IMMEDIATE")
                 yield self.conn
                 if self._depth == 1:
                     self.conn.commit()

@@ -4,6 +4,7 @@ import { categoryIcon, categoryTone, IconBadge, toneOf, txIcon } from '../lib/ic
 import { Money, PrivacyContext, RollingMoney, Trend } from '../lib/privacy';
 import type { MonthReport, RecurringRule, State } from '../types';
 import { TxList } from './Activity';
+import { CardInbox, type Say } from './CardInbox';
 import { Donut, PairBars } from './Charts';
 import { Collapse } from './Collapse';
 import { YearView } from './YearView';
@@ -21,10 +22,26 @@ const readCatMode = (): CatMode => {
   }
 };
 
-export function MoneyView({ state, onEdit, onPanel, onCategories }: { state: State; onEdit(id: number): void; onPanel(p: 'search' | 'recurring'): void; onCategories(kind: 'income' | 'expense'): void }) {
+export function MoneyView({
+  state,
+  onEdit,
+  onPanel,
+  onCategories,
+  onState,
+  onSay,
+}: {
+  state: State;
+  onEdit(id: number): void;
+  onPanel(p: 'search' | 'recurring' | 'settings'): void;
+  onCategories(kind: 'income' | 'expense'): void;
+  onState(s: State): void;
+  onSay: Say;
+}) {
   const [mode, setMode] = useState<'month' | 'year'>('month');
   const [month, setMonth] = useState<string | null>(null);
   const bar = (
+    <>
+    <CardInbox state={state} onState={onState} onSay={onSay} onSettings={() => onPanel('settings')} />
     <div className="money-bar span-12">
       <div className="seg" role="radiogroup" aria-label="看一個月或一整年">
         {(['month', 'year'] as const).map(k => (
@@ -42,6 +59,7 @@ export function MoneyView({ state, onEdit, onPanel, onCategories }: { state: Sta
         </button>
       </span>
     </div>
+    </>
   );
   if (mode === 'year')
     return (

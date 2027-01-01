@@ -168,3 +168,37 @@ class Recurring:
     active: bool = True
     error: str | None = None
     sort: int = 0
+
+
+@dataclass
+class CardNumber:
+    """A card seen in a bank's notices (刷卡帶入), and where its charges go."""
+
+    bank: str  # card_banks.Bank.code
+    last4: str
+    account_id: int | None  # None = not chosen yet
+    start_date: str  # charges before it are not listed
+    ignored: bool = False
+
+
+@dataclass
+class CardCharge:
+    """A charge from a bank's notice (services/card_mail.Charge), and what became of it."""
+
+    id: int
+    bank: str
+    last4: str
+    date: str
+    time: str  # "" here and below: that bank doesn't say, or left it out
+    region: str
+    currency: str
+    amount: Decimal
+    merchant: str
+    category: str  # the bank's
+    refund: bool
+    seq: int  # among equal charges in one mail
+    skipped: bool
+    recorded: bool  # ever
+    tx_id: int | None  # the expense it was recorded as
+    mail: str  # the mail it was first read from, only when there is no time
+    sources: frozenset[str]  # the mails that have it (card_mails.message); none: read anew, they no longer do

@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from . import unlock as auth
-from .services import finance, recurring, tracking
+from .providers import apple_mail
+from .services import card_inbox, finance, recurring, tracking
 from .services.finance import FinanceError
 from .services.ledger import EntryError, Ledger, QuoteNotYet
 from .services.quick import ParseError, parse
@@ -37,9 +38,10 @@ def _is_dca(text: str, today: date) -> bool:
 
 class Api:
     # pywebview exposes public attributes too; keep collaborators private.
-    def __init__(self, ledger: Ledger, refresh: Callable[[], None]) -> None:
+    def __init__(self, ledger: Ledger, refresh: Callable[[], None], scan_mail: Callable[[], None] = lambda: None) -> None:
         self._ledger = ledger
         self._refresh = refresh
+        self._scan_mail = scan_mail
 
     def get_state(self) -> dict[str, Any]:
         return _call(lambda: {"state": self._ledger.state()})
@@ -355,6 +357,67 @@ class Api:
 
     def refresh(self) -> dict[str, Any]:
         return _call(lambda: self._refresh())
+
+    # ── 刷卡帶入 ──
+
+    def check_apple_mail(self) -> dict[str, Any]:
+        def run() -> dict[str, Any]:
+            found = apple_mail.check()
+            self._scan_mail()  # does nothing while 刷卡帶入 is off
+            return {"mail": found}
+
+        return _call(run)
+
+    def _card_mail(self) -> dict[str, Any]:
+        return {"card_mail": card_inbox.report(self._ledger)}
+
+    def get_card_mail(self) -> dict[str, Any]:
+        return _call(self._card_mail)
+
+    def set_card_mail(self, on: bool) -> dict[str, Any]:
+        def run() -> dict[str, Any]:
+            card_inbox.set_enabled(self._ledger, on)
+            if on:
+                self._scan_mail()
+            return self._card_mail()
+
+        return _call(run)
+
+    def save_card_number(self, bank: str, last4: str, account_id: int | None, start: str | None = None, ignored: bool = False) -> dict[str, Any]:
+        def run() -> dict[str, Any]:
+            card_inbox.save_card(self._ledger, bank, last4, account_id, start, ignored)
+            self._scan_mail()  # an earlier start: there may be older mail to read
+            return self._card_mail()
+
+        return _call(run)
+
+    def add_card_number(self, bank: str, last4: str) -> dict[str, Any]:
+        def run() -> dict[str, Any]:
+            card_inbox.add_card(self._ledger, bank, last4)
+            self._scan_mail()
+            return self._card_mail()
+
+        return _call(run)
+
+    def record_card_charges(self, items: list[dict[str, Any]]) -> dict[str, Any]:
+        def run() -> dict[str, Any]:
+            n = card_inbox.record(self._ledger, items)
+            return {"recorded": n, "state": self._ledger.state(), **self._card_mail()}
+
+        return _call(run)
+
+    def skip_card_charges(self, ids: list[int]) -> dict[str, Any]:
+        return _call(lambda: {"changed": card_inbox.skip(self._ledger, ids), **self._card_mail()})
+
+    def restore_card_charges(self, ids: list[int]) -> dict[str, Any]:
+        return _call(lambda: {"changed": card_inbox.restore(self._ledger, ids), **self._card_mail()})
+
+    def dismiss_card_mail_problems(self, status: str, refs: list[str]) -> dict[str, Any]:
+        def run() -> dict[str, Any]:
+            card_inbox.dismiss_problems(self._ledger, status, refs)
+            return self._card_mail()
+
+        return _call(run)
 
     def export_csv(self) -> dict[str, Any]:
         def run() -> dict[str, Any]:

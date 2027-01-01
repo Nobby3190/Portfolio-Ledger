@@ -367,7 +367,7 @@ export default function App() {
                 )}
               </div>
             )}
-            {view === 'money' && <MoneyView state={state} onEdit={edit} onPanel={setPanel} onCategories={openCategories} />}
+            {view === 'money' && <MoneyView state={state} onEdit={edit} onPanel={setPanel} onCategories={openCategories} onState={setState} onSay={say} />}
             {view === 'plan' && <PlanView state={state} />}
           </main>
         </FreshContext.Provider>
